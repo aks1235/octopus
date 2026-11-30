@@ -7,6 +7,7 @@ const protocolLabels: Record<number, string> = {
     [Protocol.OpenAIChatCompletion]: 'Chat',
     [Protocol.OpenAIResponse]: 'Response',
     [Protocol.AnthropicMessage]: 'Message',
+    [Protocol.TypeSafeSystemOne]: 'SystemOne',
 };
 
 export function ProtocolLabel({ protocol }: { protocol?: number }) {

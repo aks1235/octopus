@@ -14,6 +14,7 @@ import (
 	"github.com/looplj/axonhub/llm/transformer/anthropic"
 	"github.com/looplj/axonhub/llm/transformer/openai"
 	"github.com/looplj/axonhub/llm/transformer/openai/responses"
+	"github.com/looplj/axonhub/llm/transformer/typesafe"
 	"github.com/tidwall/sjson"
 )
 
@@ -22,6 +23,11 @@ import (
 // want 是客户端请求使用的协议, 由调用方按入站格式定出; 选中的协议随请求状态推给界面, 故一并返回。
 func buildOutbound(channel model.Channel, grant model.ChannelGrant, channelKey model.ChannelKey, want model.Protocol) (transformer.Outbound, model.Protocol, bool, error) {
 	protocol, passthrough := want, grant.Protocols&want != 0
+	// System One 只与自身协议互通: 对话消息里没有 state/questions, 转换路径造不出决策请求,
+	// 故它既不做跨协议备选, 缺位时也不回退到对话协议, 直接判本轮失败让选路换成员。
+	if want == model.ProtocolTypeSafeSystemOne && !passthrough {
+		return nil, 0, false, fmt.Errorf("channel grant %d does not support systemone protocol", grant.ID)
+	}
 	if !passthrough {
 		protocol = 0
 		switch {
@@ -44,6 +50,9 @@ func buildOutbound(channel model.Channel, grant model.ChannelGrant, channelKey m
 		return outbound, protocol, passthrough, err
 	case model.ProtocolAnthropicMessage:
 		outbound, err := anthropic.NewOutboundTransformerWithConfig(&anthropic.Config{Type: anthropic.PlatformDirect, BaseURL: channel.BaseURLFor(model.ProtocolAnthropicMessage), EndpointPath: channel.AnthropicMessagePath, APIKeyProvider: key})
+		return outbound, protocol, passthrough, err
+	case model.ProtocolTypeSafeSystemOne:
+		outbound, err := typesafe.NewOutboundTransformerWithConfig(&typesafe.Config{BaseURL: channel.BaseURLFor(model.ProtocolTypeSafeSystemOne), APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	default:
 		return nil, 0, false, fmt.Errorf("channel grant %d supports no known protocol: %d", grant.ID, grant.Protocols)

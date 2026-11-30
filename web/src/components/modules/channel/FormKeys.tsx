@@ -16,6 +16,7 @@ function maskKey(key: string) {
 
 // protocolLabel 把成功的协议位显示成路径里讲的端点名, 与授权矩阵的列顺序一致。
 function protocolLabel(bit: number) {
+    if (bit & Protocol.TypeSafeSystemOne) return 'systemone';
     if (bit & Protocol.AnthropicMessage) return 'message';
     if (bit & Protocol.OpenAIResponse) return 'response';
     return 'chat';

@@ -9,6 +9,8 @@ export const Protocol = {
     OpenAIChatCompletion: 1 << 1,
     OpenAIResponse: 1 << 2,
     AnthropicMessage: 1 << 3,
+    // System One 是决策协议(state + questions → answers), 无流式且不能与对话协议互转。
+    TypeSafeSystemOne: 1 << 4,
 } as const;
 
 // Dialect 是上游在标准协议之上的方言，决定出站转换器的厂商特化配置。

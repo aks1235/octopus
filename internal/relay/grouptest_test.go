@@ -220,7 +220,7 @@ func TestGroupMembers_successClearsCooldown(t *testing.T) {
 		t.Fatalf("当前路由/亲和被测试改动: current=%d affinity=%d, want 保留", current, affinity)
 	}
 	// 冷却闸门已开, 下一轮选路即可命中该成员(无需等冷却到期)。
-	if item := pickGroupItem(group, &routeWalk{}); item.ID != liveItem.ID {
+	if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ID != liveItem.ID {
 		t.Fatalf("清冷却后选路 = 成员 %d, want %d", item.ID, liveItem.ID)
 	}
 }

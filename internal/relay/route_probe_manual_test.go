@@ -32,7 +32,7 @@ func TestPickGroupItem_manualIgnoresProbeBlocking(t *testing.T) {
 	}
 
 	group := groupForTest(t, "probe-g")
-	picked := pickGroupItem(group, &routeWalk{})
+	picked := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if picked.ID != item.ID {
 		t.Fatalf("picked item = %d, want %d (手动模式钉住的判死成员仍要尝试, 否则请求挂到超时)", picked.ID, item.ID)
 	}

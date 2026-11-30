@@ -23,5 +23,10 @@ func init() {
 		AddRoute(
 			router.NewRoute("/messages", http.MethodPost).
 				Handle(relay.Forward(llm.APIFormatAnthropicMessage)),
+		).
+		// System One 决策协议的客户端入口, 请求体为 state + questions, 与对话类接口并列。
+		AddRoute(
+			router.NewRoute("/systemone", http.MethodPost).
+				Handle(relay.Forward(llm.APIFormatTypeSafeSystemOne)),
 		)
 }

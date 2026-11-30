@@ -94,7 +94,7 @@ func seedCursorGroup(t *testing.T, id int, name string, mode model.GroupMode, gr
 
 // cursorPick 走一步游标选路并写回游标, 与 handler 循环内的一轮选路完全一致。
 func cursorPick(group model.Group, walk *routeWalk) model.GroupItem {
-	item := pickGroupItem(group, walk)
+	item := pickGroupItem(group, walk, model.ProtocolOpenAIChatCompletion)
 	if item.ID != 0 {
 		walk.lastItemID = item.ID
 	}
@@ -247,7 +247,7 @@ func TestPickGroupItem_allCoolingWaitsForEarliestExpiry(t *testing.T) {
 		group.Items[1].ID: time.Minute.Milliseconds(),
 		group.Items[2].ID: time.Minute.Milliseconds(),
 	})
-	if item := pickGroupItem(group, &routeWalk{}); item.ID != 0 {
+	if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ID != 0 {
 		t.Fatalf("pick = item %d, want zero value when all members cooling", item.ID)
 	}
 
@@ -282,7 +282,7 @@ func TestPickGroupItem_probeSingleFlightSkipsAndRetries(t *testing.T) {
 	routes[group.ID].ProbeItemID = group.Items[2].ID
 	routeMu.Unlock()
 
-	if item := pickGroupItem(group, &routeWalk{}); item.ID != 0 {
+	if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ID != 0 {
 		t.Fatalf("pick = item %d, want zero value while probe slot occupied", item.ID)
 	}
 
@@ -290,7 +290,7 @@ func TestPickGroupItem_probeSingleFlightSkipsAndRetries(t *testing.T) {
 	routeMu.Lock()
 	routes[group.ID].ProbeItemID = 0
 	routeMu.Unlock()
-	item := pickGroupItem(group, &routeWalk{})
+	item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if item.ChannelGrantID != grants[0] {
 		t.Fatalf("pick = grant %d, want grant %d (冷却到期成员单飞探测)", item.ChannelGrantID, grants[0])
 	}
@@ -305,13 +305,13 @@ func TestPickGroupItem_probeSingleFlightSkipsAndRetries(t *testing.T) {
 	routes[group.ID].ProbeItemID = group.Items[1].ID
 	routeMu.Unlock()
 	walk := &routeWalk{lastItemID: group.Items[2].ID}
-	if item := pickGroupItem(group, walk); item.ID != 0 {
+	if item := pickGroupItem(group, walk, model.ProtocolOpenAIChatCompletion); item.ID != 0 {
 		t.Fatalf("pick = item %d, want zero value while probe slot occupied on wrap", item.ID)
 	}
 	routeMu.Lock()
 	routes[group.ID].ProbeItemID = 0
 	routeMu.Unlock()
-	if item := pickGroupItem(group, walk); item.ChannelGrantID != grants[0] {
+	if item := pickGroupItem(group, walk, model.ProtocolOpenAIChatCompletion); item.ChannelGrantID != grants[0] {
 		t.Fatalf("pick = grant %d, want grant %d (绕回后再探测)", item.ChannelGrantID, grants[0])
 	}
 }
@@ -341,7 +341,7 @@ func TestPickGroupItem_affinityStartPoint(t *testing.T) {
 
 	// 队头冷却解除后, 窗口内新请求仍从备用成员起步(亲和保留), 不被恢复的队头抢回。
 	setCooldowns(t, group.ID, map[int]int64{first.ID: 0})
-	next := pickGroupItem(group, &routeWalk{})
+	next := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if next.ChannelGrantID != grants[1] {
 		t.Fatalf("pick = grant %d, want grant %d (亲和窗口内从备用起步)", next.ChannelGrantID, grants[1])
 	}
@@ -357,7 +357,7 @@ func TestPickGroupItem_roundRobinRotationAndIsolation(t *testing.T) {
 
 	// 连续请求起步位按 0,1,2,0 旋转。
 	for i, want := range []int{0, 1, 2, 0} {
-		if item := pickGroupItem(group, &routeWalk{}); item.ChannelGrantID != grants[want] {
+		if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ChannelGrantID != grants[want] {
 			t.Fatalf("request %d pick = grant %d, want grant %d (轮询旋转)", i+1, item.ChannelGrantID, grants[want])
 		}
 	}
@@ -365,7 +365,7 @@ func TestPickGroupItem_roundRobinRotationAndIsolation(t *testing.T) {
 	// 另一分组计数器独立, 从它自己的队头轮起。
 	other := seedCursorGroup(t, 108, "cursor-rr-other-g", model.GroupModeRoundRobin, grants[:2])
 	ResetRouteState(other.ID)
-	if item := pickGroupItem(other, &routeWalk{}); item.ChannelGrantID != grants[0] {
+	if item := pickGroupItem(other, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ChannelGrantID != grants[0] {
 		t.Fatalf("other group pick = grant %d, want grant %d (计数器按分组隔离)", item.ChannelGrantID, grants[0])
 	}
 
@@ -376,7 +376,7 @@ func TestPickGroupItem_roundRobinRotationAndIsolation(t *testing.T) {
 	routes[group.ID].AffinityUntil = time.Now().Add(time.Minute).UnixMilli()
 	routeMu.Unlock()
 	// 计数器当前在 4(前四次请求), 下一次起步位为 (5-1)%3=1。
-	if item := pickGroupItem(group, &routeWalk{}); item.ChannelGrantID != grants[1] {
+	if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ChannelGrantID != grants[1] {
 		t.Fatalf("pick = grant %d, want grant %d (轮询不理会亲和)", item.ChannelGrantID, grants[1])
 	}
 
@@ -387,7 +387,7 @@ func TestPickGroupItem_roundRobinRotationAndIsolation(t *testing.T) {
 		group.Items[2].ID: 0,
 	})
 	for i, want := range []int{2, 1, 1, 2} {
-		if item := pickGroupItem(group, &routeWalk{}); item.ChannelGrantID != grants[want] {
+		if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ChannelGrantID != grants[want] {
 			t.Fatalf("request %d pick = grant %d, want grant %d (跳过冷却成员后旋转不断链)", i+1, item.ChannelGrantID, grants[want])
 		}
 	}
@@ -448,7 +448,7 @@ func TestPickGroupItem_channelBlockContinuity(t *testing.T) {
 		}
 	}
 	// 一整圈走完全员冷却, 返回零值交回调用方等待循环。
-	if item := pickGroupItem(group, walk); item.ID != 0 {
+	if item := pickGroupItem(group, walk, model.ProtocolOpenAIChatCompletion); item.ID != 0 {
 		t.Fatalf("pick = item %d, want zero value after a full cooling cycle", item.ID)
 	}
 }

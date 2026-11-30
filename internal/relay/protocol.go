@@ -26,10 +26,19 @@ import (
 // openai 与 anthropic 出站转换器会校验模型名非空, 故占位请求必须带本轮真实的上游模型名。
 func buildPassthroughRequest(format llm.APIFormat, raw *httpclient.Request, channel model.Channel, outbound transformer.Outbound, modelName string) (*httpclient.Request, error) {
 	probeText := "probe"
-	probe, err := outbound.TransformRequest(context.Background(), &llm.Request{
+	probeRequest := &llm.Request{
 		Model:    modelName,
 		Messages: []llm.Message{{Role: "user", Content: llm.MessageContent{Content: &probeText}}},
-	})
+	}
+	// System One 转换器只认决策体, 对话消息会被它判为缺参; 此处只为解析地址与认证, 探测体不会发往上游。
+	if format == llm.APIFormatTypeSafeSystemOne {
+		probeRequest.RequestType = llm.RequestTypeSystemOne
+		probeRequest.SystemOne = &llm.SystemOneRequest{
+			State:     map[string]any{"probe": true},
+			Questions: map[string]llm.SystemOneQuestion{"probe": {Type: "noul", Instructions: "probe"}},
+		}
+	}
+	probe, err := outbound.TransformRequest(context.Background(), probeRequest)
 	if err != nil {
 		return nil, fmt.Errorf("resolve upstream endpoint: %w", err)
 	}
@@ -300,6 +309,13 @@ func emptyAnswerReasonWith(format llm.APIFormat, body []byte, tolerateTruncation
 	}
 
 	switch format {
+	case llm.APIFormatTypeSafeSystemOne:
+		// 决策响应以 answers 承载结论; answers 为空说明模型没有给出任何判断, 与空正文同义。
+		if len(gjson.GetBytes(body, "answers").Map()) == 0 {
+			return emptyAnswerMessage
+		}
+		return ""
+
 	case llm.APIFormatAnthropicMessage:
 		root := gjson.GetBytes(body, "content")
 		if !root.Exists() {

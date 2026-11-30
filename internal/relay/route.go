@@ -154,19 +154,19 @@ func clearMemberCooldown(groupID, itemID int) bool {
 // walk 是本请求的游标: 选中后调用方把成员 ID 写回 walk, 下一轮由此继续(粘住重试或向下切换)。
 // 选路前先剔除不可选成员: 渠道或凭据被禁用以及授权两侧缺失与冷却同级, 直接不进入选路,
 // 不产生失败计数, 不占用恢复探测名额; 禁用不等于删除, 成员仍在分组里, 界面以 Available 标记不可用。
-func pickGroupItem(group model.Group, walk *routeWalk) model.GroupItem {
+func pickGroupItem(group model.Group, walk *routeWalk, want model.Protocol) model.GroupItem {
 	if group.Mode == model.GroupModeManual {
 		// 手动模式只认人工指定的那一个成员, 因此**不受探测熔断影响**: 熔断的目的是省掉"先撞一次再换下一个"
 		// 的浪费, 而这里没有"下一个", 跳过它只会让请求在等待循环里挂到客户端超时。
 		// 结论可能是假阴性(探测打的是 1+1, 真实请求可能通), 人工钉住就按人工的意思试一次。
-		for _, item := range usableGroupItems(group) {
+		for _, item := range usableGroupItems(group, want) {
 			if item.ID == group.ActiveItemID {
 				return item
 			}
 		}
 		return model.GroupItem{}
 	}
-	items := selectableGroupItems(group)
+	items := selectableGroupItems(group, want)
 	if len(items) == 0 {
 		return model.GroupItem{}
 	}
@@ -259,10 +259,11 @@ func scanGroupItems(items []model.GroupItem, route *RouteState, now int64, start
 // usableGroupItems 返回分组内"能转发"的成员, 保持原有优先级顺序。
 // 口径与界面 Available 一致: ChannelGrantGet 能取得授权, 即渠道与凭据均启用且授权两侧均在。
 // 与 selectableGroupItems 的区别只有一条: 这里不看探测熔断。
-func usableGroupItems(group model.Group) []model.GroupItem {
+func usableGroupItems(group model.Group, want model.Protocol) []model.GroupItem {
 	items := make([]model.GroupItem, 0, len(group.Items))
 	for _, item := range group.Items {
-		if _, err := op.ChannelGrantGet(item.ChannelGrantID); err != nil {
+		grant, err := op.ChannelGrantGet(item.ChannelGrantID)
+		if err != nil || !grantServesProtocol(grant.Protocols, want) {
 			continue
 		}
 		items = append(items, item)
@@ -270,12 +271,27 @@ func usableGroupItems(group model.Group) []model.GroupItem {
 	return items
 }
 
+// grantServesProtocol 判断授权能否承接客户端使用的协议。
+// System One 只能同协议直通(对话消息造不出 state/questions), 授权没有该位就直接服务不了;
+// 三种对话协议之间可由转换器互转, 授权只要落了任一位就能承接本轮请求。
+// want 为 0 表示不按协议过滤(界面按"能参与选路"编号时没有请求上下文);
+// 协议位为空视为信息不足(旧数据或构造出来的实体), 放行交给 buildOutbound 给出具体错误。
+func grantServesProtocol(protocols, want model.Protocol) bool {
+	if protocols == 0 || want == 0 {
+		return true
+	}
+	if want == model.ProtocolTypeSafeSystemOne {
+		return protocols&model.ProtocolTypeSafeSystemOne != 0
+	}
+	return protocols&(model.ProtocolOpenAIChatCompletion|model.ProtocolOpenAIResponse|model.ProtocolAnthropicMessage) != 0
+}
+
 // selectableGroupItems 返回分组内当前可选路的成员, 保持原有优先级顺序。
 // 在"能转发"之上再剔除"已判死且结论未过期"的成员(探测熔断): 它们要么确定性失败、要么连续抖动,
 // 每轮都先撞一次只会白等一个超时。转发每轮重读分组后调用, 只查内存缓存, 不引入新的缓存副本。
-func selectableGroupItems(group model.Group) []model.GroupItem {
+func selectableGroupItems(group model.Group, want model.Protocol) []model.GroupItem {
 	now := time.Now().Unix()
-	usable := usableGroupItems(group)
+	usable := usableGroupItems(group, want)
 	selectable := make([]model.GroupItem, 0, len(usable))
 	for _, item := range usable {
 		// usable 已证明授权可取, 这里的 err 只是同轮内的变更, 按不可选处理。

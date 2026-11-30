@@ -84,7 +84,7 @@ func TestSelectableGroupItems_skipsDeadAndHonorsTTL(t *testing.T) {
 	seedProbeRoutingDB(t)
 	group := groupForTest(t, "probe-g")
 
-	items := selectableGroupItems(group)
+	items := selectableGroupItems(group, model.ProtocolOpenAIChatCompletion)
 	if len(items) != 2 {
 		t.Fatalf("selectable items = %d, want 2 (跳过未过期的判死成员)", len(items))
 	}
@@ -106,7 +106,7 @@ func TestSelectableGroupItems_fallsBackWhenAllDead(t *testing.T) {
 	}
 	group := groupForTest(t, "probe-g")
 
-	items := selectableGroupItems(group)
+	items := selectableGroupItems(group, model.ProtocolOpenAIChatCompletion)
 	if len(items) != 3 {
 		t.Fatalf("selectable items = %d, want 3 (全员判死时不得把分组变成零成员)", len(items))
 	}
@@ -124,7 +124,7 @@ func TestSelectableGroupItems_forceDisabledStillFiltered(t *testing.T) {
 	}
 	group := groupForTest(t, "probe-g")
 
-	if items := selectableGroupItems(group); len(items) != 0 {
+	if items := selectableGroupItems(group, model.ProtocolOpenAIChatCompletion); len(items) != 0 {
 		t.Fatalf("selectable items = %d, want 0 (凭据禁用时任何探测结论都不放行)", len(items))
 	}
 }
@@ -156,7 +156,7 @@ func TestGroupSnapshot_probeBlockingMatchesRouting(t *testing.T) {
 	// 与选路逐成员对齐: 被标 blocking 的恰好就是不进候选的那些。
 	// 仅在本轮不触发"全员判死回退"时成立——本用例只判死 1/3, 回退分支见上一条测试。
 	selected := map[int]bool{}
-	for _, item := range selectableGroupItems(group) {
+	for _, item := range selectableGroupItems(group, model.ProtocolOpenAIChatCompletion) {
 		selected[item.ChannelGrantID] = true
 	}
 	for _, item := range group.Items {

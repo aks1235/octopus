@@ -371,9 +371,9 @@ func TestChannelKey_writesRelayLogPerModel(t *testing.T) {
 	if badLog.Error == "" || !strings.Contains(badLog.Error, "401") {
 		t.Errorf("error = %q, want summary containing 401", badLog.Error)
 	}
-	// 无匹配授权回退全协议位: 三个端点各记一条失败尝试。
-	if badLog.TotalAttempts != 3 || len(badLog.Attempts) != 3 {
-		t.Fatalf("attempts = %d/%d, want 3/3", badLog.TotalAttempts, len(badLog.Attempts))
+	// 无匹配授权回退全协议位: 四个端点(含 System One 决策端点)各记一条失败尝试。
+	if badLog.TotalAttempts != 4 || len(badLog.Attempts) != 4 {
+		t.Fatalf("attempts = %d/%d, want 4/4", badLog.TotalAttempts, len(badLog.Attempts))
 	}
 	for _, attempt := range badLog.Attempts {
 		if attempt.Status != model.AttemptFailed || attempt.Msg == "" {

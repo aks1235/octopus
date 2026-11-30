@@ -22,6 +22,7 @@ import (
 	"github.com/looplj/axonhub/llm/transformer/anthropic"
 	"github.com/looplj/axonhub/llm/transformer/openai"
 	"github.com/looplj/axonhub/llm/transformer/openai/responses"
+	"github.com/looplj/axonhub/llm/transformer/typesafe"
 	"github.com/tidwall/sjson"
 )
 
@@ -37,6 +38,9 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 	case llm.APIFormatAnthropicMessage:
 		inbound = anthropic.NewInboundTransformer()
 		requestProtocol = model.ProtocolAnthropicMessage
+	case llm.APIFormatTypeSafeSystemOne:
+		inbound = typesafe.NewSystemOneInboundTransformer()
+		requestProtocol = model.ProtocolTypeSafeSystemOne
 	default:
 		inbound = openai.NewInboundTransformer()
 	}
@@ -57,6 +61,18 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 		if err := json.Unmarshal(raw.Body, &metadata); err != nil {
 			rejectRequest(c, inbound, err)
 			return
+		}
+
+		// System One 没有流式响应: 客户端误带 stream 标记时按非流式处理, 并把该字段从请求体剔除,
+		// 免得上游按流式校验后拒收。
+		if requestProtocol == model.ProtocolTypeSafeSystemOne && metadata.Streaming {
+			metadata.Streaming = false
+			if body, err := sjson.DeleteBytes(raw.Body, "stream"); err == nil {
+				raw.Body = body
+				if len(raw.JSONBody) > 0 {
+					raw.JSONBody = slices.Clone(body)
+				}
+			}
 		}
 
 		// API Key 限定了模型范围时只放行范围内的模型, 为空表示不限制。
@@ -113,7 +129,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 
 			// 手动模式取人工指定的成员, 故障转移与轮询模式按游标选择未禁用且不在冷却中的成员。
 			// 没有目标时等待重新选择, 期间人工切换渠道, 补齐成员或成员冷却到期即可让请求继续。
-			item := pickGroupItem(group, walk)
+			item := pickGroupItem(group, walk, requestProtocol)
 			if item.ID == 0 {
 				if !request.wait(ctx, group.RelayConfig.MemberRetryIntervalSeconds) {
 					return

@@ -238,7 +238,9 @@ type OutcomeStat struct {
 // 它们根本进不了选路, 给它们发一个 1 号只会让人误以为"先打它"。
 // 冷却中的成员仍然编号: 它们在候选集合里, 只是暂时被跳过, 位置本身是有意义的。
 func OutcomeStats(group model.Group) map[int]OutcomeStat {
-	ordered := orderByOutcome(selectableGroupItems(group))
+	// 界面没有具体请求上下文, 按"不限定协议"取候选: 每个成员都可能承接到某类请求,
+	// 按单一协议过滤会让另一类协议的成员永远拿不到编号。
+	ordered := orderByOutcome(selectableGroupItems(group, 0))
 	grantIDs := make([]int, 0, len(ordered))
 	for _, item := range ordered {
 		grantIDs = append(grantIDs, item.ChannelGrantID)

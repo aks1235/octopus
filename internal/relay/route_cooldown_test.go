@@ -77,7 +77,7 @@ func TestRecordRouteFailure_cooldownBackoffDoubles(t *testing.T) {
 	ResetRouteState(group.ID)
 
 	// 选路一次建立路由状态(默认 base=60s, 上限 600s)。
-	item := pickGroupItem(group, &routeWalk{})
+	item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if item.ID == 0 {
 		t.Fatalf("pickGroupItem() 未选中成员")
 	}
@@ -103,7 +103,7 @@ func TestRecordRouteFailure_cooldownBackoffCapsAtMax(t *testing.T) {
 	group.RelayConfig.MemberCooldownSeconds = 60
 	group.RelayConfig.MemberMaxCooldownSeconds = 100
 
-	item := pickGroupItem(group, &routeWalk{})
+	item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if item.ID == 0 {
 		t.Fatalf("pickGroupItem() 未选中成员")
 	}
@@ -120,7 +120,7 @@ func TestRecordRouteSuccess_resetsConsecutiveCooldown(t *testing.T) {
 	group := seedCursorGroup(t, 203, "cooldown-reset-g", model.GroupModeFailover, grants)
 	ResetRouteState(group.ID)
 
-	item := pickGroupItem(group, &routeWalk{})
+	item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if item.ID == 0 {
 		t.Fatalf("pickGroupItem() 未选中成员")
 	}
@@ -152,7 +152,7 @@ func TestGroupRouteLocked_cleansTripsOfRemovedMember(t *testing.T) {
 	group := seedCursorGroup(t, 204, "cooldown-clean-g", model.GroupModeFailover, grants)
 	ResetRouteState(group.ID)
 
-	item := pickGroupItem(group, &routeWalk{})
+	item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion)
 	if item.ID == 0 {
 		t.Fatalf("pickGroupItem() 未选中成员")
 	}
@@ -245,7 +245,7 @@ func TestClearGroupCooldowns_restoresCandidacyKeepsRouting(t *testing.T) {
 
 	// 重置不强制切换流量: 亲和窗口保留时下一轮选路仍从当前成员起步 ——
 	// 冷却闸门已开只意味着候选资格恢复, 何时轮到由亲和与扫描顺序决定。
-	if item := pickGroupItem(group, &routeWalk{}); item.ID != group.Items[1].ID {
+	if item := pickGroupItem(group, &routeWalk{}, model.ProtocolOpenAIChatCompletion); item.ID != group.Items[1].ID {
 		t.Fatalf("重置后选路 = 成员 %d, want 亲和期内保留的当前成员 %d", item.ID, group.Items[1].ID)
 	}
 }

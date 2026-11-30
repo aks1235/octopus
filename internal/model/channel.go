@@ -8,6 +8,9 @@ const (
 	ProtocolOpenAIChatCompletion Protocol = 1 << 1 // OpenAI Chat Completions 协议。
 	ProtocolOpenAIResponse       Protocol = 1 << 2 // OpenAI Responses 协议。
 	ProtocolAnthropicMessage     Protocol = 1 << 3 // Anthropic Messages 协议。
+	// ProtocolTypeSafeSystemOne 是 TypeSafe System One 决策协议: 请求体为 state 与 questions, 响应体为
+	// answers, 既无流式也无模型列表, 且与对话协议无法互转(对话消息里没有决策体), 只能同协议直通。
+	ProtocolTypeSafeSystemOne Protocol = 1 << 4
 )
 
 // 上游在标准协议之上的方言。
@@ -63,6 +66,10 @@ func (c ChannelConfig) BaseURLFor(protocol Protocol) string {
 		if c.AnthropicBaseURL != "" {
 			return c.AnthropicBaseURL
 		}
+		return c.BaseURL
+	}
+	// System One 只有单一入口, 不区分 OpenAI 与 Anthropic 专用地址, 直接用基础地址。
+	if protocol == ProtocolTypeSafeSystemOne {
 		return c.BaseURL
 	}
 	if c.OpenAIBaseURL != "" {

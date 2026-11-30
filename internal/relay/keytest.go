@@ -124,12 +124,14 @@ const groupTestUserAgent = "octopus-group-test"
 // (实测单成员测试可达十几秒), 上限 4 兼顾上游压力与整组耗时。
 const groupTestConcurrency = 4
 
-// keyTestProtocols 是完整探测按序尝试的出站协议位: 优先 Chat, 再 Responses, 最后 Anthropic Messages。
+// keyTestProtocols 是完整探测按序尝试的出站协议位: 优先 Chat, 再 Responses, 再 Anthropic Messages,
+// 最后 System One(决策协议, 只有明确授权的模型才会走到)。
 // 渠道各协议端点是否真实可用只有发请求才知道, 任一协议成功即判连通, 全部失败才汇总报错。
 var keyTestProtocols = []model.Protocol{
 	model.ProtocolOpenAIChatCompletion,
 	model.ProtocolOpenAIResponse,
 	model.ProtocolAnthropicMessage,
+	model.ProtocolTypeSafeSystemOne,
 }
 
 // TestChannelKey 按渠道配置与凭据对每个模型发起最小真实请求, 返回逐模型的连通性结果并逐模型落一条测试日志。
@@ -308,6 +310,8 @@ func keyTestProtocolName(protocol model.Protocol) string {
 		return "openai responses"
 	case model.ProtocolOpenAIChatCompletion:
 		return "openai chat"
+	case model.ProtocolTypeSafeSystemOne:
+		return "typesafe systemone"
 	default:
 		return fmt.Sprintf("protocol %d", protocol)
 	}
@@ -551,12 +555,24 @@ func probeRejectedReasoning(err error) bool {
 func sendProbeOnce(ctx context.Context, channel model.Channel, outbound transformer.Outbound, modelName string, usage *keyTestUsage, effort string) ([]byte, []byte, error) {
 	probeText := "1+1等于几？"
 	maxTokens := keyTestMaxTokens
-	request, err := outbound.TransformRequest(ctx, &llm.Request{
+	llmRequest := &llm.Request{
 		Model:           modelName,
 		Messages:        []llm.Message{{Role: "user", Content: llm.MessageContent{Content: &probeText}}},
 		MaxTokens:       &maxTokens,
 		ReasoningEffort: effort,
-	})
+	}
+	// System One 只认决策体: 用一条最小决策请求代替对话探测, 判活口径不变(2xx 且响应可解析)。
+	if outbound.APIFormat() == llm.APIFormatTypeSafeSystemOne {
+		llmRequest = &llm.Request{
+			Model:       modelName,
+			RequestType: llm.RequestTypeSystemOne,
+			SystemOne: &llm.SystemOneRequest{
+				State:     map[string]any{"probe": "octopus key test"},
+				Questions: map[string]llm.SystemOneQuestion{"probe": {Type: "noul", Instructions: "返回这条请求是否可达的判断"}},
+			},
+		}
+	}
+	request, err := outbound.TransformRequest(ctx, llmRequest)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -620,6 +636,8 @@ func keyTestFormat(protocol model.Protocol) llm.APIFormat {
 		return llm.APIFormatAnthropicMessage
 	case model.ProtocolOpenAIResponse:
 		return llm.APIFormatOpenAIResponse
+	case model.ProtocolTypeSafeSystemOne:
+		return llm.APIFormatTypeSafeSystemOne
 	default:
 		return llm.APIFormatOpenAIChatCompletion
 	}
