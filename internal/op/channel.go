@@ -517,7 +517,15 @@ func modelReconcile(ctx context.Context, channelID int, keyName string, fetched 
 			}
 		}
 		for _, item := range kept {
-			desired[grantRef{item.Name, keyName}] |= item.Protocols
+			ref := grantRef{item.Name, keyName}
+			protocols := item.Protocols
+			// 含 System One 位的授权视为人工维护: 决策端点不会出现在 /models 清单里, 探测结果推不出该位,
+			// 重算既会把它冲掉, 又会把只走决策的模型误标成对话协议(chat 请求随后会来撞它并推进冷却)。
+			// 故这一对的协议位原样保留, 只跟随模型存在性对账。
+			if old, ok := existing[ref]; ok && old&model.ProtocolTypeSafeSystemOne != 0 {
+				protocols = old
+			}
+			desired[ref] |= protocols
 		}
 		// 模型集合按目标授权表重导出: 无授权的孤立模型不再保留。
 		desiredModelNames := make(map[string]struct{}, len(desired))

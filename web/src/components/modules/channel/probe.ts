@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
-import { useFetchModel } from '@/api/channel';
+import { Protocol, useFetchModel } from '@/api/channel';
 import { useSettingList, SettingKey } from '@/api/setting';
 import { compileMemberRegex } from '@/lib/member-regex';
 import { grantKey, toChannelConfig, type ChannelFormState } from './state';
@@ -47,7 +47,10 @@ export function useModelProbe() {
             }
             for (const { name, protocols } of fetched) {
                 const mapKey = grantKey(name, channelKey.name);
-                grants.set(mapKey, (grants.get(mapKey) ?? 0) | protocols);
+                // System One 位无法由上游 /models 推导(决策端点不体现在模型清单里), 而本轮是替换语义,
+                // 不保留就会把人工勾选的位冲掉, 每次刷新都得重勾。故只保这一个非对话位。
+                const kept = (state.grants.get(mapKey) ?? 0) & Protocol.TypeSafeSystemOne;
+                grants.set(mapKey, (grants.get(mapKey) ?? 0) | protocols | kept);
             }
             // 模型集合 = 授权表里实际存在的模型(本凭据替换后与其他凭据取并), 无授权的孤立模型不再保留。
             let models = [...new Set([...grants.keys()].map((mapKey) => mapKey.split('\0')[0]))];
