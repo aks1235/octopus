@@ -48,6 +48,12 @@ func buildPassthroughRequest(format llm.APIFormat, raw *httpclient.Request, chan
 		Auth:      probe.Auth,
 		APIFormat: format.String(),
 	}, raw)
+	// 新库把 User-Agent 列入合并屏蔽头(避免客户端 UA 覆盖出站转换器要求的 UA), 客户端 UA
+	// 不再随 MergeInboundRequest 透传, 需按客户端原值显式重建; 置于 applyChannelConfig 之前,
+	// 渠道自定义 Header 里的 UA 仍可覆盖它。
+	if userAgent := raw.Headers.Get("User-Agent"); userAgent != "" {
+		request.Headers.Set("User-Agent", userAgent)
+	}
 	request, err = httpclient.FinalizeAuthHeaders(request)
 	if err != nil {
 		return nil, err
