@@ -69,6 +69,8 @@ export type ChannelDetail = {
     openai_chat_completion_path: string;
     openai_response_path: string;
     anthropic_message_path: string;
+    // System One 决策请求路径；留空用库默认 /systemone（地址侧补 /v1），填了按“地址 + 路径”原样拼接。
+    typesafe_systemone_path: string;
     keys: ChannelKey[];
     models: string[]; // 上游模型名称；模型除名称外没有界面用得上的字段。
     grants: ChannelGrant[];

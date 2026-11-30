@@ -248,6 +248,10 @@ func normalizeChannelConfig(config model.ChannelConfig) (model.ChannelConfig, er
 	if config.AnthropicMessagePath, err = normalizedPath(config.AnthropicMessagePath, "/v1/messages"); err != nil {
 		return config, err
 	}
+	// System One 路径留空即沿用库默认(/systemone), 故此处不填默认值; 填了按前导斜杠校验。
+	if config.TypeSafeSystemOnePath, err = normalizedPath(config.TypeSafeSystemOnePath, ""); err != nil {
+		return config, err
+	}
 	if config.CustomHeader == nil {
 		config.CustomHeader = []model.CustomHeader{}
 	}

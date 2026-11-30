@@ -52,7 +52,7 @@ func buildOutbound(channel model.Channel, grant model.ChannelGrant, channelKey m
 		outbound, err := anthropic.NewOutboundTransformerWithConfig(&anthropic.Config{Type: anthropic.PlatformDirect, BaseURL: channel.BaseURLFor(model.ProtocolAnthropicMessage), EndpointPath: channel.AnthropicMessagePath, APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	case model.ProtocolTypeSafeSystemOne:
-		outbound, err := typesafe.NewOutboundTransformerWithConfig(&typesafe.Config{BaseURL: channel.BaseURLFor(model.ProtocolTypeSafeSystemOne), APIKeyProvider: key})
+		outbound, err := typesafe.NewOutboundTransformerWithConfig(&typesafe.Config{BaseURL: channel.BaseURLFor(model.ProtocolTypeSafeSystemOne), EndpointPath: channel.TypeSafeSystemOnePath, APIKeyProvider: key})
 		return outbound, protocol, passthrough, err
 	default:
 		return nil, 0, false, fmt.Errorf("channel grant %d supports no known protocol: %d", grant.ID, grant.Protocols)

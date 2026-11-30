@@ -38,6 +38,9 @@ type ChannelConfig struct {
 	OpenAIChatCompletionPath string         `json:"openai_chat_completion_path" gorm:"column:openai_chat_completion_path;default:/v1/chat/completions"` // OpenAI Chat Completions 请求路径; 留空由后端填默认路径。
 	OpenAIResponsePath       string         `json:"openai_response_path" gorm:"column:openai_response_path;default:/v1/responses"`                      // OpenAI Responses 请求路径; 留空由后端填默认路径。
 	AnthropicMessagePath     string         `json:"anthropic_message_path" gorm:"column:anthropic_message_path;default:/v1/messages"`                   // Anthropic Messages 请求路径; 留空由后端填默认路径。
+	// TypeSafeSystemOnePath 是 System One 决策请求路径。留空表示用库默认的 /systemone(地址侧按 v1 归一);
+	// 填了就按"地址 + 该路径"原样拼接, 此时地址不再自动补 /v1, 上游把决策端点挂在别处时用(如 /v1/decisions)。
+	TypeSafeSystemOnePath string `json:"typesafe_systemone_path" gorm:"column:typesafe_systemone_path;default:''"`
 	Proxy                    bool           `json:"proxy" gorm:"default:false"`                                                                         // 是否使用代理。
 	ChannelProxy             string         `json:"channel_proxy"`                                                                                      // 渠道专用代理地址; 留空表示不用渠道专用代理。
 	CustomHeader             []CustomHeader `json:"custom_header" gorm:"serializer:json"`                                                               // 追加到上游请求的 Header。

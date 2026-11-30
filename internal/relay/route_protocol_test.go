@@ -39,6 +39,21 @@ func TestBuildOutbound_systemOne(t *testing.T) {
 		t.Fatalf("透传地址 = %q, 期望 https://api.typesafe.ai/v1/systemone", request.URL)
 	}
 
+	// 渠道填了 System One 路径时按"地址 + 路径"原样拼接, 地址侧不再自动补 /v1。
+	customPath := channel
+	customPath.TypeSafeSystemOnePath = "/v1/decisions"
+	customOutbound, _, _, err := buildOutbound(customPath, grant, key, model.ProtocolTypeSafeSystemOne)
+	if err != nil {
+		t.Fatalf("buildOutbound(自定义路径) error = %v", err)
+	}
+	customRequest, err := buildPassthroughRequest(llm.APIFormatTypeSafeSystemOne, raw, customPath, customOutbound, "jev-latest")
+	if err != nil {
+		t.Fatalf("buildPassthroughRequest(自定义路径) error = %v", err)
+	}
+	if customRequest.URL != "https://api.typesafe.ai/v1/decisions" {
+		t.Fatalf("自定义路径透传地址 = %q, 期望 https://api.typesafe.ai/v1/decisions", customRequest.URL)
+	}
+
 	talkOnly := model.ChannelGrant{Protocols: model.ProtocolOpenAIChatCompletion}
 	if _, _, _, err := buildOutbound(channel, talkOnly, key, model.ProtocolTypeSafeSystemOne); err == nil {
 		t.Fatal("授权缺 systemone 位时 buildOutbound() 应报错, 不应回退到对话协议")
