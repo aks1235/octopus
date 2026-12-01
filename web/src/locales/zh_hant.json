@@ -687,6 +687,7 @@
             "total": "共 {count} 次調用",
             "statusSuccess": "成功",
             "statusFailed": "失敗",
+            "statusCanceled": "取消",
             "statusCircuitBreak": "熔斷",
             "statusSkipped": "跳過",
             "truncatedTip": "數量較多,僅展示最近記錄",

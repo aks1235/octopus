@@ -687,6 +687,7 @@
             "total": "{count} calls",
             "statusSuccess": "Success",
             "statusFailed": "Failed",
+            "statusCanceled": "Canceled",
             "statusCircuitBreak": "Circuit break",
             "statusSkipped": "Skipped",
             "truncatedTip": "Too many records, only recent ones shown",

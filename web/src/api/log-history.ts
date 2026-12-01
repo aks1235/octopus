@@ -3,9 +3,10 @@ import { apiRequest } from './client';
 
 /**
  * 尝试状态。
- * v2 转发链只产生 success/failed; circuit_break/skipped 仅为迁移历史数据保留展示。
+ * v2 转发链产生 success/failed/canceled; circuit_break/skipped 仅为迁移历史数据保留展示。
+ * canceled 表示客户端在本轮取消(主动停止或等不及断开), 不代表渠道故障。
  */
-export type AttemptStatus = 'success' | 'failed' | 'circuit_break' | 'skipped';
+export type AttemptStatus = 'success' | 'failed' | 'canceled' | 'circuit_break' | 'skipped';
 
 /**
  * 单次渠道尝试信息

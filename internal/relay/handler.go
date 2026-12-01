@@ -244,13 +244,34 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				// 记录本轮上游调用已经结束及其失败原因。
 				request.finishRound(err.Error())
 				// 父上下文结束说明客户端已经取消, 归还探测占用并以取消终态结束请求。
-				// 取消检查先于 attempts 记账: 客户端中止的轮次不算渠道故障, 不追加失败尝试。
 				if ctx.Err() != nil {
-					// 客户端先走了。跑够久才断的按渠道太慢记一格: 10 秒内断开更像网络抖动或用户手滑。
-					// 这里分不清是客户端超时还是用户点停止, 只用耗时做保守判断, 避免冤枉正常渠道。
-					if time.Since(roundStartedAt) >= outcomeMinElapsed {
+					roundEndedAt := time.Now()
+					// 本轮是否已经取得可提交响应: 已吐过内容的轮次被断开属于客户端行为, 不归因渠道。
+					gotContent := !firstValidAt.IsZero() && firstValidAt.After(roundStartedAt)
+					// 是否记渠道失败由"本轮有没有吐过内容"决定, 不再单看耗时:
+					// 已经输出后被断开是客户端行为, 一个字节都没给才可能是上游没响应。
+					if clientCancelCountsAgainstChannel(roundStartedAt, firstValidAt, roundEndedAt) {
 						recordOutcomeOnce(recordedGrants, item.ChannelGrantID, true)
 					}
+					// 取消轮也落一条 attempt: 调用详情页按 attempts 展开, 不记这一条就看不到本次取消,
+					// 与排序窗口的记账对不上; 日志的渠道字段同样取自 attempts, 缺它会让渠道显示为空。
+					cancelReason := "客户端在本轮无响应时断开"
+					if gotContent {
+						cancelReason = "客户端在输出过程中断开"
+					}
+					canceledAttempt := model.ChannelAttempt{
+						ChannelID:        channel.ID,
+						ChannelKeyID:     channelKey.ID,
+						ChannelName:      channel.Name,
+						ChannelKeyRemark: channelKey.Name,
+						ModelName:        channelModel.Name,
+						AttemptNum:       len(attempts) + 1,
+						Status:           model.AttemptCanceled,
+						Duration:         int(roundEndedAt.Sub(roundStartedAt).Milliseconds()),
+						Msg:              cancelReason,
+					}
+					attempts = append(attempts, canceledAttempt)
+					request.appendAttempt(canceledAttempt)
 					releaseRouteProbe(group, item.ID)
 					request.markCanceled(ctx.Err(), "", nil)
 					return

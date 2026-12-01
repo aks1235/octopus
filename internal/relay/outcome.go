@@ -320,3 +320,19 @@ func channelOutcomeCountable(err error, emptyAnswer bool) bool {
 	}
 	return false
 }
+
+// clientCancelCountsAgainstChannel 判断一次客户端取消是否该算到渠道头上。
+//
+// 取消本身是客户端行为(用户点停止, 或者等不及自己断开), 直接记失败会冤枉渠道; 但上游迟迟不
+// 吐数据把客户端拖到放弃, 责任确实在渠道。区分两者只看一个信号: 本轮有没有取得可提交响应。
+//   - 本轮已吐过内容: 渠道在工作, 之后的断开归客户端, 不计;
+//   - 一个字节都没给: 跑够 outcomeMinElapsed 才算渠道没响应, 与旧逻辑一致。
+//
+// 非流式请求没有首帧信号(firstValidAt 恒为零), 退回按耗时判断: 非流式中途取消等于什么都没拿到。
+// firstValidAt 是请求级只设一次, 故必须晚于 roundStartedAt 才算"本轮"取得的响应。
+func clientCancelCountsAgainstChannel(roundStartedAt, firstValidAt, now time.Time) bool {
+	if !firstValidAt.IsZero() && firstValidAt.After(roundStartedAt) {
+		return false
+	}
+	return now.Sub(roundStartedAt) >= outcomeMinElapsed
+}

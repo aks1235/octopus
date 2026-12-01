@@ -21,6 +21,7 @@ interface ChannelCallDetailProps {
 const STATUS_STYLE: Record<AttemptStatus, { variant: 'default' | 'secondary' | 'destructive' | 'outline'; className: string; key: string }> = {
     success: { variant: 'secondary', className: 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30', key: 'statusSuccess' },
     failed: { variant: 'destructive', className: '', key: 'statusFailed' },
+    canceled: { variant: 'outline', className: 'text-muted-foreground border-muted-foreground/40 bg-muted/40', key: 'statusCanceled' },
     circuit_break: { variant: 'outline', className: 'text-amber-600 border-amber-500/40 bg-amber-500/10', key: 'statusCircuitBreak' },
     skipped: { variant: 'outline', className: 'text-muted-foreground', key: 'statusSkipped' },
 };
@@ -51,7 +52,7 @@ export function ChannelCallDetail({ channelID, channelName }: ChannelCallDetailP
 
     // 已加载页的状态分布(全量统计需翻到底;此处基于已加载,配合 total 标注)
     const statusCounts = useMemo(() => {
-        const c: Record<AttemptStatus, number> = { success: 0, failed: 0, circuit_break: 0, skipped: 0 };
+        const c: Record<AttemptStatus, number> = { success: 0, failed: 0, canceled: 0, circuit_break: 0, skipped: 0 };
         for (const it of allItems) c[it.status]++;
         return c;
     }, [allItems]);

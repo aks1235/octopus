@@ -488,7 +488,7 @@ func waitForRequestStatus(t *testing.T, requestModel string, status Status) {
 
 // TestForward_clientAbortBeforeCommitRecordsNoFailure 验证客户端中止不计失败(R9):
 // 等待上游响应期间客户端取消, 该轮不追加 AttemptFailed, 不触发冷却, 渠道统计无失败,
-// 转发日志以空 attempts 落库(请求未产生真实渠道故障)。
+// 转发日志以一条 canceled attempt 落库(供调用详情页展示, 与排序窗口对账)。
 func TestForward_clientAbortBeforeCommitRecordsNoFailure(t *testing.T) {
 	setupRelayLogTest(t)
 
@@ -545,16 +545,21 @@ func TestForward_clientAbortBeforeCommitRecordsNoFailure(t *testing.T) {
 		t.Fatalf("forward handler did not finish in time")
 	}
 
-	// 取消轮次不追加失败尝试: 日志空 attempts, 最终渠道为零值, 错误为取消原因。
+	// 取消轮落一条 canceled attempt: 调用详情页按 attempts 展开, 缺这条就看不到本次取消;
+	// 但取消不是失败, 仍不进冷却、不计渠道统计。
 	logs := flushAndLoad(t)
 	if len(logs) != 1 {
 		t.Fatalf("expected 1 persisted log, got %d", len(logs))
 	}
-	if logs[0].TotalAttempts != 0 || len(logs[0].Attempts) != 0 {
-		t.Fatalf("attempts = %d/%d, want 0/0 (客户端中止不计失败)", logs[0].TotalAttempts, len(logs[0].Attempts))
+	if logs[0].TotalAttempts != 1 || len(logs[0].Attempts) != 1 {
+		t.Fatalf("attempts = %d/%d, want 1/1 (取消轮落一条 canceled)", logs[0].TotalAttempts, len(logs[0].Attempts))
 	}
-	if logs[0].ChannelId != 0 {
-		t.Fatalf("final channel = %d, want 0", logs[0].ChannelId)
+	if got := logs[0].Attempts[0].Status; got != model.AttemptCanceled {
+		t.Fatalf("attempt status = %q, want %q", got, model.AttemptCanceled)
+	}
+	// 渠道字段取自 attempts, 取消轮也要能看出是哪个渠道。
+	if logs[0].ChannelId != 1 {
+		t.Fatalf("final channel = %d, want 1 (取消轮所属渠道)", logs[0].ChannelId)
 	}
 	if !strings.Contains(logs[0].Error, "canceled") {
 		t.Fatalf("error = %q, want context canceled", logs[0].Error)
