@@ -887,7 +887,9 @@
             "keyTest": "测试",
             "keyTestAll": "测全部模型",
             "keyTestFailed": "测试请求失败",
-            "keyTestRetest": "重测该模型"
+            "keyTestRetest": "重测该模型",
+            "modelTest": "测试该模型（使用当前凭据）",
+            "modelTestAll": "全部已勾协议"
         },
         "callDetail": {
             "back": "返回",

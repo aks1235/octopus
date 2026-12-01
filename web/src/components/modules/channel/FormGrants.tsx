@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Eraser, Plus, RefreshCw, Trash2, type LucideIcon } from 'lucide-react';
 import { useTranslations } from 'use-intl';
-import { Protocol } from '@/api/channel';
+import { Protocol, useTestChannelKey } from '@/api/channel';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import {
@@ -13,7 +13,8 @@ import {
 } from '@/components/ui/select';
 import { IconButton } from '@/components/common/IconButton';
 import { useModelProbe } from './probe';
-import { grantKey, type ChannelFormState } from './state';
+import { grantKey, toChannelConfig, type ChannelFormState } from './state';
+import { ModelTestCell, type ModelTestState } from './ModelTestCell';
 
 // GrantCells 渲染一行右侧固定的五格: chat, response, message, systemone 四个协议勾选和一个删除。
 // 表头, 模型行, 凭据子行的差别只是这一行覆盖的 (模型 × 凭据) 范围与删除动作, 勾选,
@@ -87,9 +88,10 @@ function GrantCells({ state, setState, models, keyNames, remove, icon: Icon, tip
 // FormGrants 模型集合与授权矩阵。
 // 模型行的复选框一键设置该模型下所有凭据, 凭据子行只改自己那一条授权;
 // 协议位全为空即该授权不存在, 提交时被丢弃。
-export function FormGrants({ state, setState }: {
+export function FormGrants({ state, setState, channelId }: {
     state: ChannelFormState;
     setState: (next: ChannelFormState) => void;
+    channelId: number; // 编辑渠道的主键, 新建为 0: 测试日志由此引用渠道, 未保存也照写。
 }) {
     const t = useTranslations('channel.form');
     const { probe, pendingKey } = useModelProbe();
@@ -142,6 +144,35 @@ export function FormGrants({ state, setState }: {
         }
         setState({ ...state, models, grants });
         setAdding('');
+    };
+
+    // 模型测试: 对单个模型发一次真实请求。protocols 给单个位即只验该协议(菜单里选),
+    // 给该模型已勾的全集则按协议优先级试(任一成功即算通过); 结果按「模型 x 当前凭据」缓存。
+    const testModel = useTestChannelKey();
+    const [modelTests, setModelTests] = useState<Record<string, ModelTestState>>({});
+
+    const runModelTest = async (modelName: string, protocols: number) => {
+        const channelKey = state.keys.find((k) => k.name === activeKey);
+        if (!channelKey || channelKey.key.trim() === '' || state.base_url.trim() === '' || protocols === 0) return;
+        const mapKey = grantKey(modelName, activeKey);
+        setModelTests((prev) => ({ ...prev, [mapKey]: { pending: true } }));
+        try {
+            const [result] = await testModel.mutateAsync({
+                channel: toChannelConfig(state),
+                channel_id: channelId,
+                key: channelKey.key.trim(),
+                key_name: activeKey,
+                models: [modelName],
+                // 只提交这一条授权: 后端按它取协议位, 传单位就只测该协议。
+                grants: [{ model_name: modelName, key_name: activeKey, protocols }],
+            });
+            setModelTests((prev) => ({
+                ...prev,
+                [mapKey]: { pending: false, success: result?.success ?? false, protocol: result?.protocol, error: result?.error },
+            }));
+        } catch (error) {
+            setModelTests((prev) => ({ ...prev, [mapKey]: { pending: false, success: false, error: String(error) } }));
+        }
     };
 
     if (state.keys.length === 0) {
@@ -202,6 +233,8 @@ export function FormGrants({ state, setState }: {
                     <span className="ml-auto min-w-0 truncate text-xs text-muted-foreground">
                         chat / response / message / systemone
                     </span>
+                    {/* 表头没有测试入口, 这一格与模型行的测试列同宽, 保证协议列三级竖向对齐。 */}
+                    <span className="w-7" />
                     {/* 表头覆盖全部模型全部凭据, 故勾选即批量, 删除即清空全部模型及其授权。 */}
                     <GrantCells
                         state={state} setState={setState}
@@ -238,6 +271,13 @@ export function FormGrants({ state, setState }: {
                                             {granted}/{keyNames.length}
                                         </span>
                                     </button>
+                                    <ModelTestCell
+                                        modelName={modelName}
+                                        protocols={state.grants.get(grantKey(modelName, activeKey)) ?? 0}
+                                        state={modelTests[grantKey(modelName, activeKey)]}
+                                        onTest={(bits) => runModelTest(modelName, bits)}
+                                        disabled={!activeKey}
+                                    />
                                     <GrantCells
                                         state={state} setState={setState}
                                         models={[modelName]} keyNames={keyNames}
@@ -256,6 +296,8 @@ export function FormGrants({ state, setState }: {
                                             className={`flex items-center gap-1 pl-9 pr-3 py-1.5 bg-muted/20 ${protocols === 0 ? 'opacity-45' : ''}`}
                                         >
                                             <span className="flex-1 text-xs text-muted-foreground truncate">{channelKey.name}</span>
+                                            {/* 子行与模型行的测试列同宽占位, 协议格才能与上一级对齐。 */}
+                                            <span className="w-7" />
                                             <GrantCells
                                                 state={state} setState={setState}
                                                 models={[modelName]} keyNames={[channelKey.name]}

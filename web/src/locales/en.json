@@ -887,7 +887,9 @@
             "keyTest": "Test",
             "keyTestAll": "Test all models",
             "keyTestFailed": "Test request failed",
-            "keyTestRetest": "Retest this model"
+            "keyTestRetest": "Retest this model",
+            "modelTest": "Test this model (with selected credential)",
+            "modelTestAll": "All checked protocols"
         },
         "callDetail": {
             "back": "Back",

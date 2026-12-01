@@ -227,7 +227,7 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
                     )}
 
                     {step === 'keys' && <FormKeys state={state} setState={setState} channelId={channel?.id ?? 0} />}
-                    {step === 'grants' && <FormGrants state={state} setState={setState} />}
+                    {step === 'grants' && <FormGrants state={state} setState={setState} channelId={channel?.id ?? 0} />}
                     {step === 'planQuota' && <FormPlanQuota state={state} setState={setState} idPrefix={idPrefix} />}
 
                     {step === 'advanced' && (

@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react';
-import { Plus, Trash2, Pencil, Check, RefreshCw, Zap, ListChecks, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Trash2, Pencil, Check, RefreshCw, ListChecks, CheckCircle2, XCircle } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { toast } from 'sonner';
 import { Protocol, useTestChannelKey, type KeyTestResult } from '@/api/channel';
@@ -84,12 +84,7 @@ export function FormKeys({ state, setState, channelId }: {
     const [testingKey, setTestingKey] = useState<string | null>(null);
     const [testResults, setTestResults] = useState<Record<string, KeyTestResult[]>>({});
 
-    // defaultTestModel ⚡ 默认测活只发一个模型: 取该凭据有授权位的第一个模型,
-    // 无任何授权时退回渠道第一个模型 —— 单发请求控制真实计费消耗, 全量交给第二入口。
-    const defaultTestModel = (keyName: string) =>
-        state.models.find((m) => (state.grants.get(grantKey(m, keyName)) ?? 0) !== 0) ?? state.models[0];
-
-    // runTest 对指定凭据按模型列表逐个发起最小真实请求; models 给单个即测活/重测, 给全量即整测。
+    // runTest 对指定凭据按模型列表逐个发起最小真实请求; 传单个模型用于重测, 传全量即整测。
     // 请求携带凭据名与授权清单: 后端按「模型 x 凭据」取实际协议位精确试测, 并把测试凭据名写进日志。
     // 单模型重测的结果只覆盖该模型在旧面板里的条目, 其余模型的结果保留。
     const runTest = async (keyName: string, models: string[]) => {
@@ -222,16 +217,7 @@ export function FormKeys({ state, setState, channelId }: {
                             >
                                 <RefreshCw className={`size-4 ${pendingKey === channelKey.name ? 'animate-spin' : ''}`} />
                             </IconButton>
-                            {/* 逐条凭据连通性测试: ⚡ 默认只测一个模型(该凭据有授权的第一个), 只发一个请求控制计费消耗, 结果展示在该行下方。 */}
-                            <IconButton
-                                onClick={() => runTest(channelKey.name, [defaultTestModel(channelKey.name)])}
-                                disabled={testingKey !== null || !channelKey.key.trim() || !state.base_url.trim() || state.models.length === 0}
-                                className="size-8"
-                                tip={t('keyTest')}
-                            >
-                                <Zap className={`size-4 ${testingKey === channelKey.name ? 'animate-pulse' : ''}`} />
-                            </IconButton>
-                            {/* 第二入口: 对渠道已配的全部模型逐个测试, 需要看全量可用性时再点。 */}
+                            {/* 全量测试: 对渠道已配的全部模型逐个测试, 单模型测试的入口在授权矩阵的模型行上。 */}
                             <IconButton
                                 onClick={() => runTest(channelKey.name, state.models)}
                                 disabled={testingKey !== null || !channelKey.key.trim() || !state.base_url.trim() || state.models.length === 0}

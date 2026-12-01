@@ -887,7 +887,9 @@
             "keyTest": "測試",
             "keyTestAll": "測全部模型",
             "keyTestFailed": "測試請求失敗",
-            "keyTestRetest": "重測該模型"
+            "keyTestRetest": "重測該模型",
+            "modelTest": "測試該模型（使用當前憑據）",
+            "modelTestAll": "全部已勾協議"
         },
         "callDetail": {
             "back": "返回",
