@@ -2,7 +2,9 @@ package relay
 
 import (
 	"math/bits"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -293,11 +295,10 @@ func orderByOutcome(items []model.GroupItem) []model.GroupItem {
 
 // channelOutcomeCountable 判断一次上游失败是否该算到渠道头上。
 //
-// 只认能指向渠道的信号: 5xx / 429 / 401 / 403 / 404 / 408 / 超时 / 连接失败 / 空正文。
-//
-// 404 计入: 模型不存在是渠道之间的差异, 换个有这个模型的渠道就能用, 该沉的是它。
-// 400、422 与本地转换错误不计: 它们多半是请求本身写错了, 换哪个渠道都一样; 更要紧的是
-// "老实报 400"的渠道不该被惩罚, 否则等于奖励那些静默吞掉非法参数的渠道。
+// 口径是黑名单: 默认所有失败都算渠道责任, 只排除明确能归因到客户端或请求本身的几类。
+// 早先的白名单(逐条枚举 5xx/429/...)会随上游文案变化漏账: 同一张 429, 上游有时写
+// "upstream responded 429 ...", 有时写 "POST - https://... with status 429 ...",
+// 关键字对不上就整类漏记, 于是坏渠道的窗口永远是空的、永远排第一。
 func channelOutcomeCountable(err error, emptyAnswer bool) bool {
 	if emptyAnswer {
 		return true
@@ -306,15 +307,65 @@ func channelOutcomeCountable(err error, emptyAnswer bool) bool {
 		return false
 	}
 	message := strings.ToLower(err.Error())
-	for _, signal := range []string{
-		"timeout", "deadline", "connection refused", "connection reset", "no such host",
-	} {
+
+	// 排除一: 客户端自己的行为。真正的"客户端取消"由 clientCancelCountsAgainstChannel 单独判定,
+	// 走到这里的取消说明请求根本没落到渠道上。
+	for _, signal := range []string{"context canceled", "context deadline exceeded", "client disconnected"} {
 		if strings.Contains(message, signal) {
-			return true
+			return false
 		}
 	}
-	for _, code := range []string{"upstream 5", "upstream 429", "upstream 401", "upstream 403", "upstream 404", "upstream 408"} {
-		if strings.Contains(message, code) {
+
+	// 排除二: 本地配置错误。参数覆盖写错是我们自己的事, 换哪个渠道都不会好。
+	if strings.Contains(message, "invalid channel parameter override") {
+		return false
+	}
+
+	// 排除三: 请求本身非法(400/413/415/422)。这类换哪个渠道都会报同样的错。
+	// 但同一批状态码里也混着"渠道不可用"的语义(模型不存在、无可用通道、额度耗尽), 那些要算。
+	if code, ok := upstreamStatusCode(message); ok {
+		switch code {
+		case 400, 413, 415, 422:
+			return containsAnySignal(message, channelSpecificFailureSignals)
+		}
+	}
+
+	// 其余一律算: 5xx/429/401/403/404/408、超时、连接失败、上游断流、空正文,
+	// 以及尚未见过的新文案 —— 宁可错怪一次(16 格窗口很快恢复), 也不要漏记让坏渠道常驻队头。
+	return true
+}
+
+// upstreamStatusPattern 从错误文案里取上游状态码。
+// 文案形态不止一种(`upstream 429 ...` / `upstream responded 429 ...` / `... with status 422 ...`),
+// 因此只认状态码本身, 不认它前面的措辞。
+var upstreamStatusPattern = regexp.MustCompile(`(?i)(?:upstream\s+(?:responded\s+)?|status\s+)(\d{3})\b`)
+
+// upstreamStatusCode 返回错误里携带的上游状态码。
+func upstreamStatusCode(message string) (int, bool) {
+	match := upstreamStatusPattern.FindStringSubmatch(message)
+	if len(match) < 2 {
+		return 0, false
+	}
+	code, err := strconv.Atoi(match[1])
+	if err != nil {
+		return 0, false
+	}
+	return code, true
+}
+
+// channelSpecificFailureSignals 是"这家渠道不行"而不是"这个请求写错了"的文案。
+// 它们常以 400/422 下发, 换个渠道就能用, 因此不能按参数错误放过。
+var channelSpecificFailureSignals = []string{
+	"model not found", "model_not_found", "invalid model", "invalid_model",
+	"model not supported", "no channels", "no available channel", "no available account",
+	"insufficient_credits", "insufficient credits", "requires_purchase",
+	"quota", "rate limit", "too many requests",
+}
+
+// containsAnySignal 判断文案里是否含有任一信号词。
+func containsAnySignal(message string, signals []string) bool {
+	for _, signal := range signals {
+		if strings.Contains(message, signal) {
 			return true
 		}
 	}

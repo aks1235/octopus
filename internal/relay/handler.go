@@ -461,9 +461,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// reasoning-only stop 兜底: 上游以正常终态结束、流也已完整收下, 但聚合出的正文为空且没有工具调用。
 			// 此时正文已经空着流给了客户端, 无法再换成员重试; 按本轮失败落账并把成员打入冷却,
 			// 让后续请求自然避开它, 而不是把空回复当成功留在日志里。同样不伪造正文。
-			if err == nil && ctx.Err() == nil && aggregateErr == nil {
+			// 判定只看"上游业务终态是否已到达"(completed), 不看 ctx: 客户端收完最后一个分片后立刻断开
+			// 是常态, 那会让 ctx 提前取消, 但空回答已经完整发生, 仍然要按失败落账。
+			emptyAnswerStream := false
+			if err == nil && aggregateErr == nil && completed {
 				if reason := emptyAnswerReason(format, responseBody); reason != "" {
 					err = errors.New(reason)
+					emptyAnswerStream = true
 					if len(attempts) > 0 {
 						last := &attempts[len(attempts)-1]
 						last.Status = model.AttemptFailed
@@ -476,16 +480,19 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 客户端中途断开不属于渠道故障: 不计成功也不计失败, 只保留等待耗时。
 			metrics := usageMetrics(channelModel.Name, result.usage)
 			metrics.WaitTime = roundWaitTime
+			// 空正文即使赶上客户端断开也要记失败, 否则渠道页的成功率会把这类问题隐藏掉。
 			if err == nil {
 				metrics.RequestSuccess = 1
-			} else if ctx.Err() == nil {
+			} else if ctx.Err() == nil || emptyAnswerStream {
 				metrics.RequestFailed = 1
 			}
 			_ = op.ChannelStatsUpdate(channel.ID, metrics)
 			_ = op.ChannelModelStatsUpdate(channelModel.ID, metrics)
 			_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
 			if err != nil {
-				if ctx.Err() != nil {
+				// 空正文是渠道给出的完整结论: 即使客户端此刻已经断开, 也要按失败落账。
+				// 记成 canceled 会让这类问题在日志与统计里彻底消失, 排序窗口也就永远学不到教训。
+				if ctx.Err() != nil && !emptyAnswerStream {
 					request.markCanceled(ctx.Err(), string(responseBody), result.usage)
 				} else {
 					request.markFailed(err, string(responseBody), result.usage)

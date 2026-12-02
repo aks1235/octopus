@@ -122,6 +122,10 @@ func TestOrderByOutcome_keepsManualOrderOnTie(t *testing.T) {
 }
 
 // TestChannelOutcomeCountable 锁定"哪些失败算渠道的责任"。
+//
+// 口径是黑名单: 默认算, 只排除客户端主动断开、本地配置错误、以及请求本身非法这三类。
+// 用例特意保留上游的真实文案形态(responded / with status), 白名单时代正是因为只测了
+// 一种措辞("upstream 429"), 线上换措辞后才整类漏记。
 func TestChannelOutcomeCountable(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -132,14 +136,23 @@ func TestChannelOutcomeCountable(t *testing.T) {
 		{name: "空正文算", err: nil, emptyAnswer: true, want: true},
 		{name: "500 算", err: errors.New("upstream 500 Internal Server Error: {}"), want: true},
 		{name: "503 算", err: errors.New("upstream 503 Service Unavailable"), want: true},
-		{name: "429 算", err: errors.New("upstream 429 Too Many Requests"), want: true},
+		{name: "429 算(短文案)", err: errors.New("upstream 429 Too Many Requests"), want: true},
+		{name: "429 算(responded 文案)", err: errors.New(`upstream responded 429 Too Many Requests: {"error":{"message":"rate limit"}}`), want: true},
+		{name: "429 算(with status 文案)", err: errors.New("POST - https://hub.example/v1/chat/completions with status 429 Too Many Requests"), want: true},
 		{name: "401 算", err: errors.New("upstream 401 Unauthorized"), want: true},
 		{name: "403 算", err: errors.New("upstream 403 Forbidden"), want: true},
+		{name: "404 算(模型不存在是渠道差异)", err: errors.New("upstream 404 Not Found"), want: true},
 		{name: "超时算", err: errors.New("upstream non-stream response timeout"), want: true},
 		{name: "连接失败算", err: errors.New(`Post "https://x": dial tcp: connection refused`), want: true},
-		{name: "400 不算", err: errors.New("upstream 400 Bad Request: invalid parameter"), want: false},
-		{name: "404 算(模型不存在是渠道差异)", err: errors.New("upstream 404 Not Found"), want: true},
-		{name: "本地错误不算", err: errors.New("invalid channel parameter override"), want: false},
+		{name: "上游断流算", err: errors.New("upstream stream ended before first event"), want: true},
+		{name: "没见过的新文案默认算", err: errors.New("some brand new upstream failure wording"), want: true},
+		{name: "400 参数错不算", err: errors.New("upstream responded 400 Bad Request: invalid parameter"), want: false},
+		{name: "422 参数错不算", err: errors.New("POST - https://x with status 422 Unprocessable Entity: messages is required"), want: false},
+		{name: "422 模型不存在算", err: errors.New(`upstream responded 422 Unprocessable Entity: {"error":{"message":"model not found: deepseek-v4.1-flash:1017 (dynamic channel binding resolved no channels)"}}`), want: true},
+		{name: "422 无可用通道算", err: errors.New(`upstream responded 422: no available channel for this model`), want: true},
+		{name: "400 额度耗尽算", err: errors.New(`upstream responded 400: {"error":{"message":"insufficient_credits"}}`), want: true},
+		{name: "本地参数覆盖不算", err: errors.New("invalid channel parameter override: bad json"), want: false},
+		{name: "客户端取消不算", err: errors.New("context canceled"), want: false},
 		{name: "空错误不算", err: nil, want: false},
 	}
 	for _, tc := range tests {

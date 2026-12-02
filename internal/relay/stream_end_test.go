@@ -165,3 +165,49 @@ func TestForward_upstreamInterruptWithoutFinishReasonStillFails(t *testing.T) {
 		t.Errorf("channel RequestSuccess = %d, want 0", channel.RequestSuccess)
 	}
 }
+
+// TestForward_reasoningOnlyStopCountsAsFailure 验证"只有思考、没有正文和工具调用"的流式响应
+// 必须按渠道失败落账, 不能静默当成功。
+//
+// 生产实例(2026-12-02): ollama 型上游在带 tools 的 agent 请求上, 思考到 "First call skill_view."
+// 就停了, content 为空、没有 tool_calls、finish_reason=stop。此前因为判空条件里带了 ctx.Err()==nil,
+// 客户端收尾即断开的请求整类跳过判定, 于是日志记 success、排序窗口记成功, 坏成员反而一直排第一。
+func TestForward_reasoningOnlyStopCountsAsFailure(t *testing.T) {
+	setupRelayLogTest(t)
+
+	upstream := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(
+			"data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"reasoning_content\":\"Let me think.\"}}]}\n\n" +
+				"data: {\"choices\":[{\"index\":0,\"delta\":{\"reasoning_content\":\" First call skill_view.\"}}]}\n\n" +
+				"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":20,\"total_tokens\":30}}\n\n" +
+				"data: [DONE]\n\n"))
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	}
+
+	logs, channel := serveForwardStream(t, 212, "reasoning-only-g", upstream)
+
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 persisted log, got %d", len(logs))
+	}
+	if logs[0].Status != string(model.AttemptFailed) {
+		t.Errorf("status = %q, want failed (空正文不能被当成功落账)", logs[0].Status)
+	}
+	if !strings.Contains(logs[0].Error, "empty answer") {
+		t.Errorf("error = %q, want reasoning-only empty answer", logs[0].Error)
+	}
+	if channel.RequestFailed != 1 {
+		t.Errorf("channel RequestFailed = %d, want 1", channel.RequestFailed)
+	}
+	if channel.RequestSuccess != 0 {
+		t.Errorf("channel RequestSuccess = %d, want 0", channel.RequestSuccess)
+	}
+	if len(logs[0].Attempts) == 0 || logs[0].Attempts[len(logs[0].Attempts)-1].Status != model.AttemptFailed {
+		t.Errorf("last attempt = %+v, want failed", logs[0].Attempts)
+	}
+}
