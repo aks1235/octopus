@@ -91,10 +91,13 @@ export type ChannelDetail = {
     plan_secret_configured?: boolean; // 只读回执：该渠道是否已存过 SK。编辑时 SK 留空表示沿用原值。
 };
 
-// ChannelModelStats 是单个渠道模型的累计统计，自带名称。
+// ChannelModelStats 是单个渠道模型的累计统计，自带名称，含已下线模型。
+// retired 为真表示该模型已从上游清单移除：统计仍然有效，但不再参与选路，界面上不能当作可调用项。
 export type ChannelModelStats = StatsMetrics & {
-    model_id: number;
+    model_id: number; // 已下线行为归档表主键，与在线模型主键不同表，靠 retired 区分。
     model_name: string;
+    retired: boolean;
+    retired_at: number; // 最近一次下线的 unix 秒；在线模型为 0。
 };
 
 // ChannelStats 是单个渠道及其模型的累计统计，自带名称与启停状态。
@@ -113,10 +116,12 @@ export type ChannelStats = StatsMetrics & {
     models: ChannelModelStats[];
 };
 
-// ChannelModelStatsFormatted 是单个渠道模型的展示用统计。
+// ChannelModelStatsFormatted 是单个渠道模型的展示用统计，含已下线模型。
 export type ChannelModelStatsFormatted = {
     model_id: number;
     model_name: string;
+    retired: boolean;
+    retired_at: number; // 最近一次下线的 unix 秒；在线模型为 0。
     formatted: StatsMetricsFormatted;
 };
 
@@ -220,6 +225,8 @@ const channelStatsFormattedQueryOptions = queryOptions({
         models: item.models.map((channelModel) => ({
             model_id: channelModel.model_id,
             model_name: channelModel.model_name,
+            retired: channelModel.retired,
+            retired_at: channelModel.retired_at,
             formatted: formatStatsMetrics(channelModel),
         })),
         formatted: formatStatsMetrics(item),

@@ -615,7 +615,6 @@
             "retryIndex": "重试 {index}",
             "attemptCount": "尝试 {count} 次",
             "retryDetails": "重试详情",
-            "attemptCount": "次尝试",
             "stopRound": "停止当前轮次",
             "stopFailed": "停止当前轮次失败",
             "waitingChannelSelection": "正在等待选择渠道",
@@ -815,7 +814,12 @@
             "keyDisabled": "已禁用",
             "cacheHitRate": "缓存命中率",
             "cacheRead": "缓存命中",
-            "newInput": "新增输入"
+            "newInput": "新增输入",
+            "retired": "已下线",
+            "retiredHint": "上游已不再提供, 仅保留历史累计",
+            "retiredSince": "下线于 {date}",
+            "showAll": "展开全部 ({count})",
+            "collapse": "收起"
         },
         "form": {
             "planQuota": {

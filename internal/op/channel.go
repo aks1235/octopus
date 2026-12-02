@@ -2,10 +2,12 @@ package op
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
 	"github.com/bestruirui/octopus/internal/model"
@@ -45,12 +47,34 @@ func ChannelStatsList() []model.ChannelStats {
 			StatsMetrics: channelModel.StatsMetrics,
 		})
 	}
+	// 已下线模型的账本另存一张表(见 model.ChannelModelRetired), 与在线模型合并在同一次响应里:
+	// 渠道页要同时看到"还在用的"和"曾经用过、上游已下架的", 不必为后者再开一个接口。
+	// 读库失败只退化掉归档行: 在线统计全来自缓存, 不该因账本读失败而让整个渠道列表报错。
+	var retiredModels []model.ChannelModelRetired
+	if conn := db.GetDB(); conn != nil {
+		if err := conn.Order("retired_at DESC").Find(&retiredModels).Error; err != nil {
+			log.Warnf("failed to load retired channel models: %v", err)
+			retiredModels = nil
+		}
+	}
+	retiredByChannel := make(map[int][]model.ChannelModelStats, len(retiredModels))
+	for _, retired := range retiredModels {
+		retiredByChannel[retired.ChannelID] = append(retiredByChannel[retired.ChannelID], model.ChannelModelStats{
+			ModelID:      retired.ID,
+			ModelName:    retired.Name,
+			Retired:      true,
+			RetiredAt:    retired.RetiredAt,
+			StatsMetrics: retired.StatsMetrics,
+		})
+	}
+
 	stats := make([]model.ChannelStats, 0, channelCache.Len())
 	for _, channel := range channelCache.GetAll() {
-		models := modelsByChannel[channel.ID]
-		if models == nil {
-			models = []model.ChannelModelStats{}
-		}
+		// 在线模型在前、已下线模型在后: 调用方按顺序分组展示时不必再排序。
+		// 新建切片而非就地 append, 免得后续改动误改 modelsByChannel 里其他渠道看不到的共享底层数组。
+		models := make([]model.ChannelModelStats, 0, len(modelsByChannel[channel.ID])+len(retiredByChannel[channel.ID]))
+		models = append(models, modelsByChannel[channel.ID]...)
+		models = append(models, retiredByChannel[channel.ID]...)
 		// 健康状态字段取自缓存条目的副本并随新元素给出, 不就地改缓存对象:
 		// GetAll 返回的元素是共享快照, 就地改写会把只读状态漏进其他读取方。
 		stats = append(stats, model.ChannelStats{
@@ -637,6 +661,7 @@ func ChannelModelsPruneByFilter(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("failed to load channel models: %w", err)
 	}
 	hitIDs := make([]int, 0, len(channelModels))
+	hits := make([]model.ChannelModel, 0, len(channelModels))
 	touchedChannels := make(map[int]struct{})
 	for _, channelModel := range channelModels {
 		keep, err := ModelNameKept(nil, reGlobal, channelModel.Name)
@@ -647,6 +672,7 @@ func ChannelModelsPruneByFilter(ctx context.Context) (int, error) {
 			continue
 		}
 		hitIDs = append(hitIDs, channelModel.ID)
+		hits = append(hits, channelModel)
 		touchedChannels[channelModel.ChannelID] = struct{}{}
 	}
 	if len(hitIDs) == 0 {
@@ -654,6 +680,10 @@ func ChannelModelsPruneByFilter(ctx context.Context) (int, error) {
 	}
 
 	if err := db.GetDB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 与对账删除同口径: 人工清理存量也把账并进归档, 否则"清理无用模型"会顺带抹掉历史累计。
+		if err := archiveRetiredModels(tx, hits, time.Now().Unix()); err != nil {
+			return err
+		}
 		if err := clearActiveItems(tx, grantsOf(tx, "channel_model_id", hitIDs)); err != nil {
 			return err
 		}
@@ -796,6 +826,11 @@ func ChannelDel(id int, ctx context.Context) error {
 		}
 		if err := tx.Delete(&model.Channel{}, id).Error; err != nil {
 			return fmt.Errorf("failed to delete channel: %w", err)
+		}
+		// 归档是渠道维度的账, 渠道不存在后无归属, 随渠道一并清理。
+		// 表上不设外键: 账本行数可能远多于配置行, 不让它参与配置表的级联删除。
+		if err := tx.Where("channel_id = ?", id).Delete(&model.ChannelModelRetired{}).Error; err != nil {
+			return fmt.Errorf("failed to delete retired channel model archives: %w", err)
 		}
 		return nil
 	}); err != nil {
@@ -1147,8 +1182,51 @@ func syncChannelKeys(tx *gorm.DB, channelID int, requested []model.ChannelKeyCon
 	return nil
 }
 
+// archiveRetiredModels 把即将物理删除的渠道模型统计并进归档账本。
+//
+// 累加而非覆盖: 同名模型可能反复上下线, 每次删除的账都应计入永久合计, 后一次不能抹掉前一次,
+// 故以 (channel_id, name) 为键累加, retired_times 同时加一。
+//
+// 统计优先取内存缓存: 转发链路在内存累加、定时落库, 库内行可能落后几十秒; 而归档是这份账
+// 最后一次被写入的机会, 落后就是永久少账。这与 reloadChannelChildren 覆盖统计时的取舍一致。
+func archiveRetiredModels(tx *gorm.DB, retired []model.ChannelModel, at int64) error {
+	for _, channelModel := range retired {
+		metrics := channelModel.StatsMetrics
+		if cached, ok := channelModelCache.Get(channelModel.ID); ok {
+			metrics = cached.StatsMetrics
+		}
+		var archive model.ChannelModelRetired
+		err := tx.Where("channel_id = ? AND name = ?", channelModel.ChannelID, channelModel.Name).
+			First(&archive).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			archive = model.ChannelModelRetired{
+				ChannelID:    channelModel.ChannelID,
+				Name:         channelModel.Name,
+				StatsMetrics: metrics,
+				RetiredAt:    at,
+				RetiredTimes: 1,
+			}
+			if err := tx.Create(&archive).Error; err != nil {
+				return fmt.Errorf("failed to create retired channel model archive: %w", err)
+			}
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("failed to load retired channel model archive: %w", err)
+		}
+		archive.StatsMetrics.Add(metrics)
+		archive.RetiredAt = at
+		archive.RetiredTimes++
+		if err := tx.Save(&archive).Error; err != nil {
+			return fmt.Errorf("failed to update retired channel model archive: %w", err)
+		}
+	}
+	return nil
+}
+
 // syncChannelModels 按提交的模型名称集合新增与删除渠道模型。
-// 模型在渠道内按名称唯一, 除名称外无可更新字段, 故提交侧直接给名称; 删除模型会级联删除其渠道授权。
+// 模型在渠道内按名称唯一, 除名称外无可更新字段, 故提交侧直接给名称; 删除模型会级联删除其渠道授权,
+// 删除前先把统计并进归档账本, 使"上游下架模型"不连带丢失历史累计。
 func syncChannelModels(tx *gorm.DB, channelID int, requested []string) error {
 	var existing []model.ChannelModel
 	if err := tx.Where("channel_id = ?", channelID).Find(&existing).Error; err != nil {
@@ -1168,11 +1246,17 @@ func syncChannelModels(tx *gorm.DB, channelID int, requested []string) error {
 		}
 	}
 	deletedModelIDs := make([]int, 0, len(existingByName))
+	retiredModels := make([]model.ChannelModel, 0, len(existingByName))
 	for _, channelModel := range existingByName {
 		deletedModelIDs = append(deletedModelIDs, channelModel.ID)
+		retiredModels = append(retiredModels, channelModel)
 	}
 	if len(deletedModelIDs) == 0 {
 		return nil
+	}
+	// 先归档再删除: 统计只挂在这行上, 行一删, 这份账在任何表里都不再可查。
+	if err := archiveRetiredModels(tx, retiredModels, time.Now().Unix()); err != nil {
+		return err
 	}
 	if err := clearActiveItems(tx, grantsOf(tx, "channel_model_id", deletedModelIDs)); err != nil {
 		return err

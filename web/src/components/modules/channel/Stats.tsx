@@ -20,7 +20,7 @@ import {
 import { snapdom } from '@zumer/snapdom';
 import { toast } from 'sonner';
 import { useTranslations } from 'use-intl';
-import { type ChannelStatsFormatted, useChannelKeyStats, useDeleteChannel } from '@/api/channel';
+import { type ChannelModelStatsFormatted, type ChannelStatsFormatted, useChannelKeyStats, useDeleteChannel } from '@/api/channel';
 import { Balance } from './Balance';
 import { PlanQuota } from './PlanQuota';
 import { type StatsMetricsFormatted } from '@/api/stats';
@@ -127,6 +127,81 @@ function KeyStatsPanel({ channelId }: { channelId: number }) {
     );
 }
 
+
+// RetiredModelsPanel 展示上游已下架的模型: 它们不再参与选路, 但下线前的调用账仍然有效。
+// 单独成块而不并进模型排行: 排行只取前五名, 历史账混进去会被挤掉, 也容易被误读成"还能调用"。
+// 数据来自后端归档账本(ChannelModelRetired): 对账删除模型前先把统计落到那里, 故不随上游清单变动而消失。
+function RetiredModelsPanel({ models }: { models: ChannelModelStatsFormatted[] }) {
+    const t = useTranslations('channel.stats');
+    const [expanded, setExpanded] = useState(false);
+    if (models.length === 0) return null;
+
+    // 默认只列费用最高的三条: 这一块是补充信息, 不该把弹窗撑得过长。
+    const visible = expanded ? models : models.slice(0, 3);
+
+    return (
+        <section className="flex shrink-0 flex-col gap-2 pt-2">
+            <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1">
+                <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                    {t('retired')}
+                    <span className="tabular-nums">({models.length})</span>
+                </h4>
+                <span className="text-[11px] text-muted-foreground/60">{t('retiredHint')}</span>
+            </div>
+            <ul className="grid gap-2">
+                {visible.map((model) => {
+                    const metrics = model.formatted;
+                    return (
+                        <li
+                            key={`retired-${model.model_id}`}
+                            className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-2xl border border-dashed bg-muted/30 p-3"
+                        >
+                            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-medium text-muted-foreground">{model.model_name}</span>
+                                {/* 下线时间是这张账的唯一时间线索, 与当期在用的模型区分开。 */}
+                                <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
+                                    {t('retiredSince', { date: new Date(model.retired_at * 1000).toLocaleDateString() })}
+                                </span>
+                            </div>
+                            <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums text-muted-foreground">
+                                <span className="flex items-center gap-1">
+                                    <MessageSquare className="size-3.5 shrink-0 text-chart-1" />
+                                    <MetricValue metric={metrics.request_count} />
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <CheckCircle2 className="size-3.5 shrink-0 text-accent" />
+                                    <span>{successRate(metrics.request_success.raw, metrics.request_failed.raw).toFixed(0)}%</span>
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <FileText className="size-3.5 shrink-0 text-chart-3" />
+                                    <MetricValue metric={metrics.total_token} />
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <DollarSign className="size-3.5 shrink-0 text-chart-5" />
+                                    <MetricValue metric={metrics.total_cost} />
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <Database className="size-3.5 shrink-0 text-chart-2" />
+                                    <span>{rateText(cacheHitRate(metrics))}</span>
+                                </span>
+                            </div>
+                        </li>
+                    );
+                })}
+            </ul>
+            {models.length > 3 && (
+                <button
+                    type="button"
+                    onClick={() => setExpanded(!expanded)}
+                    className="self-start text-xs text-muted-foreground/70 transition-colors hover:text-foreground"
+                >
+                    {expanded ? t('collapse') : t('showAll', { count: models.length })}
+                </button>
+            )}
+        </section>
+    );
+}
+
 // ChannelStats 展示单个渠道的汇总指标与模型排行, 布局随容器宽度自适应, 并可导出为分享图
 // 统计自带渠道名称与模型清单, 由 /channel/stats 一并给出
 // 渠道的编辑与删除入口也在此: 卡片只负责打开弹窗, 需要看清指标后才动手的操作都收在头部
@@ -220,9 +295,18 @@ export function ChannelStats({ channel, onEdit }: {
         },
     ];
 
-    // 模型级统计: 按当前维度排序并计算占比, 各项格式化已由查询层完成
+    // 已下线模型: 上游清单里已不存在, 只保留下线前的累计(后端 ChannelModelRetired 归档)。
+    // 按费用降序, 先列"贡献最大但已经没了"的, 便于判断换掉的模型值不值。
+    const retiredModels = useMemo(
+        () => channel.models
+            .filter((channelModel) => channelModel.retired)
+            .sort((a, b) => b.formatted.total_cost.raw - a.formatted.total_cost.raw),
+        [channel.models],
+    );
+
+    // 模型级统计: 按当前维度排序并计算占比, 各项格式化已由查询层完成; 已下线模型另成一块, 不进排行
     const modelStats = useMemo(() => {
-        const items = channel.models.map((channelModel) => {
+        const items = channel.models.filter((channelModel) => !channelModel.retired).map((channelModel) => {
             const { formatted } = channelModel;
             return {
                 id: channelModel.model_id,
@@ -400,7 +484,7 @@ export function ChannelStats({ channel, onEdit }: {
                     <div className="flex min-h-6 items-center justify-between gap-2">
                         <h4 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                             {t('models')}
-                            <span className="tabular-nums">({channel.models.length})</span>
+                            <span className="tabular-nums">({modelStats.length})</span>
                         </h4>
                         <div className="flex shrink-0 items-center text-xs">
                             {sortOptions.map(({ key, label }, index) => (
@@ -475,6 +559,9 @@ export function ChannelStats({ channel, onEdit }: {
                     )}
                 </section>
             </div>
+
+            {/* 已下线模型的历史账: 上游清单变动不影响已发生的调用, 这块是"渠道到底产出过多少"的另一半 */}
+            <RetiredModelsPanel models={retiredModels} />
 
             {/* 凭据维度: 渠道与模型统计之外的第三个口径, 追加在两列网格下方随弹窗滚动 */}
             <KeyStatsPanel channelId={channel.channel_id} />

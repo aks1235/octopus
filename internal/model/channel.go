@@ -121,6 +121,24 @@ type ChannelModel struct {
 	StatsMetrics        // 该模型自身的累计统计。
 }
 
+// 已下线渠道模型的累计统计归档。
+//
+// 渠道模型按上游清单的替换语义维护(见 ChannelModelReconcile): 上游不再列出某个模型时,
+// channel_models 行连同内嵌的 StatsMetrics 被物理删除, 渠道页的模型统计随之消失; 模型日后
+// 重新上线也是一行新记录, 累计从 0 起算。归档表在删除前把这份账接住, 由此两件事成立:
+// 已下线模型的历史调用仍能在渠道页看到; 渠道的长期累计不因上游清单变动而丢失。
+//
+// 键为 (channel_id, name): 同一渠道同名模型反复下线时累加到同一行, 不产生互相覆盖的多条记录。
+// 不设外键与级联: 归档是独立账本, 渠道删除时由 ChannelDel 显式清理, 不让配置删除被账本阻塞。
+type ChannelModelRetired struct {
+	ID           int    `json:"id" gorm:"primaryKey"`
+	ChannelID    int    `json:"channel_id" gorm:"not null;uniqueIndex:idx_channel_model_retired"` // 所属渠道 ID。
+	Name         string `json:"name" gorm:"not null;uniqueIndex:idx_channel_model_retired"`       // 上游模型名称。
+	StatsMetrics        // 该模型下线前的累计统计, 同一模型多次下线时累加。
+	RetiredAt    int64  `json:"retired_at" gorm:"not null;default:0"`    // 最近一次下线时间(unix 秒)。
+	RetiredTimes int    `json:"retired_times" gorm:"not null;default:0"` // 累计下线次数, 反复上下线的模型由此可辨。
+}
+
 // 渠道内的一条上游授权: 指定模型使用指定凭据时支持的协议集合, 也是转发的最小单位。
 // 上游按凭据分组授权模型, 且同一凭据下不同模型可能位于不同协议的端点, 故协议归属于模型与凭据的组合。
 type ChannelGrant struct {
@@ -183,10 +201,14 @@ type ChannelStats struct {
 	AutoDisabled    bool   `json:"auto_disabled"`     // 是否因连续健康检查失败被自动禁用; 人工重新启用时清除。
 }
 
-// 单个渠道模型的累计统计。
+// 单个渠道模型的累计统计, 含已下线模型。
 type ChannelModelStats struct {
-	ModelID      int    `json:"model_id"`   // 渠道模型主键。
-	ModelName    string `json:"model_name"` // 上游模型名称。
+	ModelID   int    `json:"model_id"`   // 渠道模型主键; 已下线行为归档表主键(两表各自自增, 靠 Retired 区分)。
+	ModelName string `json:"model_name"` // 上游模型名称。
+	// Retired 为真表示该模型已从上游清单移除, 仅保留累计统计, 不再参与选路与分组。
+	// 与在线模型混在同一数组里: 两者是同一维度的账, 合并后调用方不必再拼第二份列表。
+	Retired   bool  `json:"retired"`
+	RetiredAt int64 `json:"retired_at"` // 最近一次下线时间(unix 秒); 在线模型为 0。
 	StatsMetrics        // 该模型自身的累计统计。
 }
 

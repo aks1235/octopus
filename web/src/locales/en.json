@@ -615,7 +615,6 @@
             "retryIndex": "Retry {index}",
             "attemptCount": "{count} attempts",
             "retryDetails": "Retry Details",
-            "attemptCount": "attempts",
             "stopRound": "Stop Current Round",
             "stopFailed": "Failed to stop current round",
             "waitingChannelSelection": "Waiting for channel selection",
@@ -815,7 +814,12 @@
             "keyDisabled": "Disabled",
             "cacheHitRate": "Cache Hit Rate",
             "cacheRead": "Cached Input",
-            "newInput": "New Input"
+            "newInput": "New Input",
+            "retired": "Retired",
+            "retiredHint": "No longer offered upstream; history kept",
+            "retiredSince": "Retired {date}",
+            "showAll": "Show all ({count})",
+            "collapse": "Collapse"
         },
         "form": {
             "planQuota": {

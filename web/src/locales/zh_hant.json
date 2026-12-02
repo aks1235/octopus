@@ -615,7 +615,6 @@
             "retryIndex": "重試 {index}",
             "attemptCount": "嘗試 {count} 次",
             "retryDetails": "重試詳情",
-            "attemptCount": "次嘗試",
             "stopRound": "停止目前輪次",
             "stopFailed": "停止目前輪次失敗",
             "waitingChannelSelection": "正在等待選擇供應源",
@@ -815,7 +814,12 @@
             "keyDisabled": "已停用",
             "cacheHitRate": "快取命中率",
             "cacheRead": "快取命中",
-            "newInput": "新增輸入"
+            "newInput": "新增輸入",
+            "retired": "已下線",
+            "retiredHint": "上游已不再提供, 僅保留歷史累計",
+            "retiredSince": "下線於 {date}",
+            "showAll": "展開全部 ({count})",
+            "collapse": "收起"
         },
         "form": {
             "planQuota": {

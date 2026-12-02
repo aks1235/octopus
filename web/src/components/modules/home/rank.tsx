@@ -154,7 +154,8 @@ export function Rank() {
             formatted: channel.formatted,
         }));
         modelItems = (channelStats ?? []).flatMap((channel) =>
-            channel.models.map((channelModel) => ({
+            // 已下线模型只保留历史账, 不再可调用: 首页模型榜只列在用模型, 免得点开却找不到对应渠道模型。
+            channel.models.filter((channelModel) => !channelModel.retired).map((channelModel) => ({
                 id: `model-${channelModel.model_id}`,
                 name: channelModel.model_name,
                 channelName: channel.channel_name,

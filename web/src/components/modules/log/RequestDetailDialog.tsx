@@ -188,8 +188,10 @@ export function RequestDetailDialog({ open, onOpenChange, requestId }: RequestDe
                             <div className="shrink-0 rounded-2xl border border-border bg-muted/30 overflow-hidden">
                                 <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border bg-muted/50">
                                     <RotateCw className="size-4 text-amber-500" />
-                                    <span className="text-sm font-medium">{tLog('retryDetails')}</span>
-                                    <Badge variant="outline" className="text-xs">{detail.attempts.length} {tLog('attemptCount')}</Badge>
+                                    {/* 标题与计数取 log.card 的键: tLog 所在的 channelAttempts 命名空间只有状态类文案,
+                                        查 retryDetails / attemptCount 会落到键路径上(此前详情弹窗即如此)。 */}
+                                    <span className="text-sm font-medium">{t('retryDetails')}</span>
+                                    <Badge variant="outline" className="text-xs">{t('attempts', { count: detail.attempts.length })}</Badge>
                                 </div>
                                 <div className="divide-y divide-border max-h-[200px] overflow-auto">
                                     {detail.attempts.map((a, i) => (
