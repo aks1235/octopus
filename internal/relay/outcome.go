@@ -295,10 +295,10 @@ func orderByOutcome(items []model.GroupItem) []model.GroupItem {
 
 // channelOutcomeCountable 判断一次上游失败是否该算到渠道头上。
 //
-// 口径是黑名单: 默认所有失败都算渠道责任, 只排除明确能归因到客户端或请求本身的几类。
-// 早先的白名单(逐条枚举 5xx/429/...)会随上游文案变化漏账: 同一张 429, 上游有时写
-// "upstream responded 429 ...", 有时写 "POST - https://... with status 429 ...",
-// 关键字对不上就整类漏记, 于是坏渠道的窗口永远是空的、永远排第一。
+// 口径是白名单: 只维护"放过"的名单, 不在名单里的失败一律算渠道责任。
+// 反过来维护"算失败"的名单(把 5xx/429/... 逐条列出来)是走不通的 —— 上游换个措辞
+// ("upstream 429" / "upstream responded 429" / "with status 429") 就整类漏记,
+// 窗口永远是空的, 坏成员反而常驻队头。
 func channelOutcomeCountable(err error, emptyAnswer bool) bool {
 	if emptyAnswer {
 		return true
@@ -308,7 +308,7 @@ func channelOutcomeCountable(err error, emptyAnswer bool) bool {
 	}
 	message := strings.ToLower(err.Error())
 
-	// 排除一: 客户端自己的行为。真正的"客户端取消"由 clientCancelCountsAgainstChannel 单独判定,
+	// 豁免一: 客户端自己的行为。真正的"客户端取消"由 clientCancelCountsAgainstChannel 单独判定,
 	// 走到这里的取消说明请求根本没落到渠道上。
 	for _, signal := range []string{"context canceled", "context deadline exceeded", "client disconnected"} {
 		if strings.Contains(message, signal) {
@@ -316,22 +316,23 @@ func channelOutcomeCountable(err error, emptyAnswer bool) bool {
 		}
 	}
 
-	// 排除二: 本地配置错误。参数覆盖写错是我们自己的事, 换哪个渠道都不会好。
+	// 豁免二: 本地配置错误。参数覆盖写错是我们自己的事, 换哪个渠道都不会好。
 	if strings.Contains(message, "invalid channel parameter override") {
 		return false
 	}
 
-	// 排除三: 请求本身非法(400/413/415/422)。这类换哪个渠道都会报同样的错。
-	// 但同一批状态码里也混着"渠道不可用"的语义(模型不存在、无可用通道、额度耗尽), 那些要算。
+	// 豁免三: 请求本身非法。只认 400/413/415 且文案明确指向请求格式/参数。
+	// 422 不在此列: 它最常携带 model not found / no channels, 那是渠道差异;
+	// 即便遇到没见过的 4xx 文案, 多记一次只让该成员掉一两格(16 格很快恢复), 漏记却会让它常驻队头。
 	if code, ok := upstreamStatusCode(message); ok {
 		switch code {
-		case 400, 413, 415, 422:
-			return containsAnySignal(message, channelSpecificFailureSignals)
+		case 400, 413, 415:
+			return !containsAnySignal(message, requestInvalidSignals)
 		}
 	}
 
-	// 其余一律算: 5xx/429/401/403/404/408、超时、连接失败、上游断流、空正文,
-	// 以及尚未见过的新文案 —— 宁可错怪一次(16 格窗口很快恢复), 也不要漏记让坏渠道常驻队头。
+	// 其余一律算: 5xx/429/401/403/404/408/422、超时、连接失败、上游断流、空正文,
+	// 以及尚未见过的新文案。
 	return true
 }
 
@@ -353,13 +354,12 @@ func upstreamStatusCode(message string) (int, bool) {
 	return code, true
 }
 
-// channelSpecificFailureSignals 是"这家渠道不行"而不是"这个请求写错了"的文案。
-// 它们常以 400/422 下发, 换个渠道就能用, 因此不能按参数错误放过。
-var channelSpecificFailureSignals = []string{
-	"model not found", "model_not_found", "invalid model", "invalid_model",
-	"model not supported", "no channels", "no available channel", "no available account",
-	"insufficient_credits", "insufficient credits", "requires_purchase",
-	"quota", "rate limit", "too many requests",
+// requestInvalidSignals 是"这个请求本身写错了"的文案。
+// 它是豁免名单: 只有明确命中才放过, 其余(含没见过的 4xx)一律按渠道失败记录。
+var requestInvalidSignals = []string{
+	"invalid_request", "invalid request", "invalid parameter", "missing required",
+	"malformed", "json parse", "unexpected end of json", "failed to unmarshal",
+	"request body", "request is too large",
 }
 
 // containsAnySignal 判断文案里是否含有任一信号词。
