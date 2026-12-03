@@ -26,7 +26,7 @@ func groupStreamRequest(t *testing.T, path string) *httptest.ResponseRecorder {
 	}
 	request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
 	request.Header.Set("Content-Type", "application/json")
-	request.AddCookie(&http.Cookie{Name: "auth", Value: token})
+	request.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
 	recorder := httptest.NewRecorder()
 	newOrderHandlerEngine(t).ServeHTTP(recorder, request)
 	return recorder

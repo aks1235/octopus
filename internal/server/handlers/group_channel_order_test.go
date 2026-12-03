@@ -116,7 +116,7 @@ func doOrderRequest(t *testing.T, engine *gin.Engine, method, path string, body 
 			t.Fatalf("build request: %v", err)
 		}
 	}
-	req.AddCookie(&http.Cookie{Name: "auth", Value: token})
+	req.AddCookie(&http.Cookie{Name: auth.CookieName, Value: token})
 	recorder := httptest.NewRecorder()
 	engine.ServeHTTP(recorder, req)
 	var parsed map[string]any

@@ -51,7 +51,7 @@ func login(c *gin.Context) {
 		resp.Error(c, http.StatusInternalServerError, resp.ErrInternalServer)
 		return
 	}
-	c.SetCookie("auth", token, maxAge, "/", "", false, false)
+	c.SetCookie(auth.CookieName, token, maxAge, "/", "", false, false)
 	resp.Success(c, "login successfully")
 }
 

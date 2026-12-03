@@ -112,7 +112,9 @@ export const useAuthStore = create<AuthState>()(
                     isLoading: false
                 });
                 if (typeof document !== 'undefined') {
-                    document.cookie = 'auth=; Max-Age=0; Path=/; SameSite=Lax';
+                    // 与后端 auth.CookieName 保持一致; 带产品前缀是为了避免同一 host 上
+                    // 别的服务(另一个 Octopus 实例等)用同名 cookie 把登录态覆盖掉。
+                    document.cookie = 'octopus_auth=; Max-Age=0; Path=/; SameSite=Lax';
                 }
             }
         }),

@@ -16,8 +16,7 @@ func newClaims(issuedAgo, remaining time.Duration) *jwt.RegisteredClaims {
 	}
 }
 
-// signForTest 按当前用户口令签一个 token。测试进程里用户未初始化, 密钥即空串;
-// 需要"密钥不对"的用例自己传另一把。
+// signForTest 用给定密钥签一个 token, 便于构造"签名对不上"的用例。
 func signForTest(t *testing.T, claims *jwt.RegisteredClaims, secret []byte) string {
 	t.Helper()
 	signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(secret)
@@ -29,33 +28,91 @@ func signForTest(t *testing.T, claims *jwt.RegisteredClaims, secret []byte) stri
 
 // TestParseTokenClaimsErrClassifies 验证 401 的三种来源能被区分开:
 // 过期、签名对不上、以及正常凭据。中间件靠这个分类打日志, 只回 bool 就分不清
-// "凭据自然到期"和"用户名密码变过导致全部凭据作废"。
+// "凭据自然到期"和"签名密钥变过导致全部凭据作废"。
 func TestParseTokenClaimsErrClassifies(t *testing.T) {
+	secret := []byte("test-signing-key")
+
 	t.Run("valid", func(t *testing.T) {
-		token := signForTest(t, newClaims(time.Minute, time.Hour), []byte(""))
-		if _, err := ParseTokenClaimsErr(token); err != nil {
-			t.Fatalf("ParseTokenClaimsErr() error = %v, want nil", err)
+		token := signForTest(t, newClaims(time.Minute, time.Hour), secret)
+		if _, err := parseTokenClaimsErr(token, secret); err != nil {
+			t.Fatalf("parseTokenClaimsErr() error = %v, want nil", err)
 		}
 	})
 
 	t.Run("expired", func(t *testing.T) {
-		token := signForTest(t, newClaims(2*time.Hour, -time.Hour), []byte(""))
-		if _, err := ParseTokenClaimsErr(token); !errors.Is(err, jwt.ErrTokenExpired) {
-			t.Fatalf("ParseTokenClaimsErr() error = %v, want ErrTokenExpired", err)
+		token := signForTest(t, newClaims(2*time.Hour, -time.Hour), secret)
+		if _, err := parseTokenClaimsErr(token, secret); !errors.Is(err, jwt.ErrTokenExpired) {
+			t.Fatalf("parseTokenClaimsErr() error = %v, want ErrTokenExpired", err)
 		}
 	})
 
 	t.Run("wrong secret", func(t *testing.T) {
-		// 改过密码或恢复过备份后, 旧 token 的签名与当前口令对不上, 属于另一类失效。
-		token := signForTest(t, newClaims(time.Minute, time.Hour), []byte("previous-password"))
-		if _, err := ParseTokenClaimsErr(token); err == nil {
-			t.Fatal("ParseTokenClaimsErr() error = nil, want signature mismatch")
+		// 密钥被改过或恢复过备份后, 旧 token 的签名与新密钥对不上, 属于另一类失效。
+		token := signForTest(t, newClaims(time.Minute, time.Hour), []byte("previous-secret"))
+		if _, err := parseTokenClaimsErr(token, secret); err == nil {
+			t.Fatal("parseTokenClaimsErr() error = nil, want signature mismatch")
 		}
 	})
 
 	t.Run("garbage", func(t *testing.T) {
-		if _, err := ParseTokenClaimsErr("not-a-jwt"); err == nil {
-			t.Fatal("ParseTokenClaimsErr() error = nil, want malformed token error")
+		if _, err := parseTokenClaimsErr("not-a-jwt", secret); err == nil {
+			t.Fatal("parseTokenClaimsErr() error = nil, want malformed token error")
+		}
+	})
+}
+
+// TestEnsureSigningSecret 覆盖签名密钥的三种情形:
+// 已有密钥必须原样复用(重启后登录态才不会全掉)、空值必须生成并写回、读写失败必须上抛。
+func TestEnsureSigningSecret(t *testing.T) {
+	t.Run("reuse existing", func(t *testing.T) {
+		written := false
+		value, err := ensureSigningSecret(
+			func() (string, error) { return "existing-secret", nil },
+			func(string) error { written = true; return nil },
+		)
+		if err != nil {
+			t.Fatalf("ensureSigningSecret() error = %v", err)
+		}
+		if value != "existing-secret" {
+			t.Errorf("value = %q, want existing-secret", value)
+		}
+		if written {
+			t.Error("existing secret must not be rewritten; a new value would log every device out")
+		}
+	})
+
+	t.Run("generate when empty", func(t *testing.T) {
+		var persisted string
+		value, err := ensureSigningSecret(
+			func() (string, error) { return "  ", nil },
+			func(v string) error { persisted = v; return nil },
+		)
+		if err != nil {
+			t.Fatalf("ensureSigningSecret() error = %v", err)
+		}
+		if len(value) != 64 {
+			t.Errorf("generated secret length = %d, want 64 hex chars", len(value))
+		}
+		if persisted != value {
+			t.Errorf("persisted = %q, want %q", persisted, value)
+		}
+	})
+
+	t.Run("read error", func(t *testing.T) {
+		if _, err := ensureSigningSecret(
+			func() (string, error) { return "", errors.New("db down") },
+			func(string) error { return nil },
+		); err == nil {
+			t.Fatal("ensureSigningSecret() error = nil, want read error")
+		}
+	})
+
+	t.Run("write error", func(t *testing.T) {
+		if _, err := ensureSigningSecret(
+			func() (string, error) { return "", nil },
+			func(string) error { return errors.New("db down") },
+		); err == nil {
+			t.Fatal("ensureSigningSecret() error = nil, want write error")
 		}
 	})
 }

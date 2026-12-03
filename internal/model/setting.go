@@ -23,6 +23,9 @@ const (
 	SettingKeyGroupProbeEnabled       SettingKey = "group_probe_enabled"        // 是否定时探测分组成员可用性(6-12 小时随机一轮); 默认关闭
 	SettingKeyGrantProbeKeepDays      SettingKey = "grant_probe_keep_days"      // 探测历史保留天数, 0 表示不清理; 与转发日志保留期互不影响
 	SettingKeyOfficialProbeHour       SettingKey = "official_probe_hour"        // 官方渠道每日探测的触发小时(0-23, 本地时区); 官方渠道只在这一次被探测
+	// SettingKeyAuthSecret 是面板登录 token 的签名密钥。首次启动生成、此后固定, 不再由用户名密码派生:
+	// 那样改一次密码或恢复一次备份就会让所有已登录设备同时失效, 用户表现为"更新完/改完密码就全掉线"。
+	SettingKeyAuthSecret SettingKey = "auth_secret"
 )
 
 type Setting struct {
@@ -44,6 +47,8 @@ func DefaultSettings() []Setting {
 		{Key: SettingKeyGroupProbeEnabled, Value: "false"},    // 默认不自动探测: 探测会产生真实上游请求与配额消耗, 由人工开启
 		{Key: SettingKeyGrantProbeKeepDays, Value: "90"},      // 探测历史默认留 90 天: 体量极小, 保留三个月的对比窗口更有用
 		{Key: SettingKeyOfficialProbeHour, Value: "3"},        // 默认凌晨 3 点: 白天把额度留给真实请求, 夜里也避开通勤时段的上游抖动
+		// 留空表示"尚未生成", 由 auth 包在首次签发 token 时生成随机值并写回。
+		{Key: SettingKeyAuthSecret, Value: ""},
 	}
 }
 

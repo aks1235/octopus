@@ -29,24 +29,24 @@ const (
 // 不带 binding 约束: 保存与探测都收这一份配置, 但两者的必填项不同 —— 探测发生在渠道尚未命名时,
 // 故必填校验分别由 normalizeChannelConfig 与 fetchUpstreamModels 按各自的需要给出。
 type ChannelConfig struct {
-	Name                     string         `json:"name" gorm:"unique;not null"`                                                                        // 渠道名称。
-	Dialect                  Dialect        `json:"dialect" gorm:"not null;default:generic"`                                                            // 上游方言, 决定出站转换器的厂商特化配置。
-	Enabled                  bool           `json:"enabled" gorm:"default:true"`                                                                        // 渠道是否可用。
-	BaseURL                  string         `json:"base_url"`                                                                                           // 上游默认地址, 各协议共用。
-	OpenAIBaseURL            string         `json:"openai_base_url" gorm:"column:openai_base_url"`                                                      // OpenAI 侧专用地址; 留空沿用 BaseURL。
-	AnthropicBaseURL         string         `json:"anthropic_base_url" gorm:"column:anthropic_base_url"`                                                // Anthropic 侧专用地址; 留空沿用 BaseURL。
-	OpenAIChatCompletionPath string         `json:"openai_chat_completion_path" gorm:"column:openai_chat_completion_path;default:/v1/chat/completions"` // OpenAI Chat Completions 请求路径; 留空由后端填默认路径。
-	OpenAIResponsePath       string         `json:"openai_response_path" gorm:"column:openai_response_path;default:/v1/responses"`                      // OpenAI Responses 请求路径; 留空由后端填默认路径。
-	AnthropicMessagePath     string         `json:"anthropic_message_path" gorm:"column:anthropic_message_path;default:/v1/messages"`                   // Anthropic Messages 请求路径; 留空由后端填默认路径。
+	Name                     string  `json:"name" gorm:"unique;not null"`                                                                        // 渠道名称。
+	Dialect                  Dialect `json:"dialect" gorm:"not null;default:generic"`                                                            // 上游方言, 决定出站转换器的厂商特化配置。
+	Enabled                  bool    `json:"enabled" gorm:"default:true"`                                                                        // 渠道是否可用。
+	BaseURL                  string  `json:"base_url"`                                                                                           // 上游默认地址, 各协议共用。
+	OpenAIBaseURL            string  `json:"openai_base_url" gorm:"column:openai_base_url"`                                                      // OpenAI 侧专用地址; 留空沿用 BaseURL。
+	AnthropicBaseURL         string  `json:"anthropic_base_url" gorm:"column:anthropic_base_url"`                                                // Anthropic 侧专用地址; 留空沿用 BaseURL。
+	OpenAIChatCompletionPath string  `json:"openai_chat_completion_path" gorm:"column:openai_chat_completion_path;default:/v1/chat/completions"` // OpenAI Chat Completions 请求路径; 留空由后端填默认路径。
+	OpenAIResponsePath       string  `json:"openai_response_path" gorm:"column:openai_response_path;default:/v1/responses"`                      // OpenAI Responses 请求路径; 留空由后端填默认路径。
+	AnthropicMessagePath     string  `json:"anthropic_message_path" gorm:"column:anthropic_message_path;default:/v1/messages"`                   // Anthropic Messages 请求路径; 留空由后端填默认路径。
 	// TypeSafeSystemOnePath 是 System One 决策请求路径。留空表示用库默认的 /systemone(地址侧按 v1 归一);
 	// 填了就按"地址 + 该路径"原样拼接, 此时地址不再自动补 /v1, 上游把决策端点挂在别处时用(如 /v1/decisions)。
-	TypeSafeSystemOnePath string `json:"typesafe_systemone_path" gorm:"column:typesafe_systemone_path;default:''"`
-	Proxy                    bool           `json:"proxy" gorm:"default:false"`                                                                         // 是否使用代理。
-	ChannelProxy             string         `json:"channel_proxy"`                                                                                      // 渠道专用代理地址; 留空表示不用渠道专用代理。
-	CustomHeader             []CustomHeader `json:"custom_header" gorm:"serializer:json"`                                                               // 追加到上游请求的 Header。
-	ParamOverride            string         `json:"param_override"`                                                                                     // 请求参数覆盖配置; 留空表示不覆盖。
-	MatchRegex               string         `json:"match_regex"`                                                                                        // 拉取模型列表时的过滤表达式; 留空表示不过滤。
-	HealthCheckSkip          bool           `json:"health_check_skip" gorm:"default:false"`                                                             // 跳过健康检查; 适用于无模型列表接口的渠道(探测必 404 但转发可用)。
+	TypeSafeSystemOnePath string         `json:"typesafe_systemone_path" gorm:"column:typesafe_systemone_path;default:''"`
+	Proxy                 bool           `json:"proxy" gorm:"default:false"`             // 是否使用代理。
+	ChannelProxy          string         `json:"channel_proxy"`                          // 渠道专用代理地址; 留空表示不用渠道专用代理。
+	CustomHeader          []CustomHeader `json:"custom_header" gorm:"serializer:json"`   // 追加到上游请求的 Header。
+	ParamOverride         string         `json:"param_override"`                         // 请求参数覆盖配置; 留空表示不覆盖。
+	MatchRegex            string         `json:"match_regex"`                            // 拉取模型列表时的过滤表达式; 留空表示不过滤。
+	HealthCheckSkip       bool           `json:"health_check_skip" gorm:"default:false"` // 跳过健康检查; 适用于无模型列表接口的渠道(探测必 404 但转发可用)。
 	// Official 标记官方直连或云厂商托管的渠道(按量计费, 或消耗免费试用额度)。
 	// 只影响定时探测的节奏: 这些渠道每探一次都在动真实额度, 故不进 6-12 小时的常规轮,
 	// 改由每日夜间单独一轮负责(见 internal/task/probe_official.go)。选路与转发不受影响。
@@ -207,9 +207,9 @@ type ChannelModelStats struct {
 	ModelName string `json:"model_name"` // 上游模型名称。
 	// Retired 为真表示该模型已从上游清单移除, 仅保留累计统计, 不再参与选路与分组。
 	// 与在线模型混在同一数组里: 两者是同一维度的账, 合并后调用方不必再拼第二份列表。
-	Retired   bool  `json:"retired"`
-	RetiredAt int64 `json:"retired_at"` // 最近一次下线时间(unix 秒); 在线模型为 0。
-	StatsMetrics        // 该模型自身的累计统计。
+	Retired      bool  `json:"retired"`
+	RetiredAt    int64 `json:"retired_at"` // 最近一次下线时间(unix 秒); 在线模型为 0。
+	StatsMetrics       // 该模型自身的累计统计。
 }
 
 // 单个渠道凭据的累计统计。

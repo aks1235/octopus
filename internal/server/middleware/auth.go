@@ -14,7 +14,7 @@ import (
 
 func Auth() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token, err := c.Cookie("auth")
+		token, err := c.Cookie(auth.CookieName)
 		if err != nil || token == "" {
 			resp.Error(c, http.StatusUnauthorized, resp.ErrUnauthorized)
 			c.Abort()
@@ -23,10 +23,10 @@ func Auth() gin.HandlerFunc {
 		claims, err := auth.ParseTokenClaimsErr(token)
 		if err != nil {
 			// 不打印 token 本身: 它是可直接复用的凭据, 而错误原因已经足够定位问题 ——
-			// expired 表示凭据自然到期, signature 类错误说明用户名或密码变过(改密/恢复备份),
+			// expired 表示凭据自然到期, signature 类错误说明签名密钥变了(改过密钥/恢复过备份),
 			// 两种情况的处置完全不同, 线上只回一个 401 就只能靠猜。
 			log.Warnf("auth cookie rejected: %v", err)
-			c.SetCookie("auth", "", -1, "/", "", false, false)
+			c.SetCookie(auth.CookieName, "", -1, "/", "", false, false)
 			resp.Error(c, http.StatusUnauthorized, resp.ErrUnauthorized)
 			c.Abort()
 			return
@@ -37,7 +37,7 @@ func Auth() gin.HandlerFunc {
 			if newToken, maxAge, err := auth.GenerateJWTToken(expire); err != nil {
 				log.Warnf("renew auth cookie failed: %v", err)
 			} else {
-				c.SetCookie("auth", newToken, maxAge, "/", "", false, false)
+				c.SetCookie(auth.CookieName, newToken, maxAge, "/", "", false, false)
 			}
 		}
 		c.Next()
