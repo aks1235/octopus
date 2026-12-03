@@ -30,7 +30,7 @@ description: "Octopus 推送发布流程:推 dev-v2 → 打 tag(CI 自动出镜�
 |---|---|
 | 工作目录 | `/home/yuan/docker/octopus-new` |
 | GitHub remote | `aks-fork` → `aks1235/octopus`; 发版分支 `dev-v2`(master 由 CI 合并, 不手工维护) |
-| 推送地址 | `aks-fork` 配的是 `git@github.com:...`(22 端口)。22 常被代理吞, 推送时不带 remote 名, 直接用 `ssh://git@ssh.github.com:443/aks1235/octopus.git` |
+| 推送地址 | `aks-fork` = `git@github.com:aks1235/octopus.git`(SSH 22),**日常直接 `git push aks-fork <ref>` 即可**。只有 22 不通(超时/Connection refused)时, 才改推 `ssh://git@ssh.github.com:443/aks1235/octopus.git`(GitHub 官方的 SSH-over-443 端点, 同一仓库) |
 | Docker Hub 镜像 | `raynmy/octopus`(tag: 版本号 / latest,**由 CI 构建推送,勿手动推**) |
 | 验证镜像 tag | `raynmy/octopus:verify-<任务slug>`(octopus-verify 阶段本地构建,与发布镜像无关) |
 | 版本号规则 | 语义化递增:修复 vX.Y.(Z+1)、特性 vX.(Y+1).0。本项目 v2.1.x 线实际一直按 patch 递增(特性也走 Z+1)。**版本号以 `git tag -l 'v2.1.*' \| sort -V \| tail -1` 现算为准**, 本文不写死 |
@@ -77,8 +77,8 @@ git describe --tags --always --dirty   # 可能带 -dirty, 属预期
 ```bash
 # 版本号在前一步和用户敲定,语义化递增
 git tag vX.Y.Z -m "版本说明"
-# 22 端口常被代理吞, 直接用 443 的 SSH 地址推, 不要写成 git push aks-fork
-git push ssh://git@ssh.github.com:443/aks1235/octopus.git vX.Y.Z
+git push aks-fork vX.Y.Z
+# 若 22 不通: git push ssh://git@ssh.github.com:443/aks1235/octopus.git vX.Y.Z
 ```
 
 tag 推送后 CI(release.yaml)自动构建镜像推 Docker Hub、把 dev-v2 merge 到 master、并建 GitHub Release
@@ -104,8 +104,8 @@ until curl -sf https://hub.docker.com/v2/repositories/raynmy/octopus/tags/vX.Y.Z
 cd /home/yuan/docker/octopus-new
 git add docker-compose.yml
 git commit -m "chore: 更新镜像版本到 vX.Y.Z"
-# 同样走 443: git push ssh://git@ssh.github.com:443/aks1235/octopus.git dev-v2
-git push ssh://git@ssh.github.com:443/aks1235/octopus.git dev-v2
+# 同样: 优先 git push aks-fork dev-v2, 22 不通再换 443 端点
+git push aks-fork dev-v2
 ```
 
 ## 第 4 步:GitHub Release —— CI 自动创建, 无需手动
