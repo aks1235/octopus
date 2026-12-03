@@ -6,14 +6,18 @@
 #    挂到宿主后, 只有改动过的包会重编, 典型增量构建在 3 秒量级。
 # 2) 限制容器 CPU。编译默认吃满所有核心, 笔记本风扇转速跟着功耗走;
 #    限到 4 核后峰值功耗明显下降, 代价只是首次全量编译慢一点。
+# 3) 编后端前检查 web/src 是否比 static/out 新, 新的话先构建前端。
+#    static/out 由 //go:embed 编进二进制, 前端没重新 build 就编后端, 嵌进去的仍是旧页面 ——
+#    "改了前端却没生效"就是这么来的, 与 Go 缓存无关(它按内容哈希, 不会陈旧)。
 #
 # 用法:
 #   ./scripts/build-local.sh            # 前端 + 后端
-#   ./scripts/build-local.sh backend    # 只编译后端(前端产物已在 static/out 时最常用)
+#   ./scripts/build-local.sh backend    # 只编译后端; 前端有改动时会自动先构建前端
 #   ./scripts/build-local.sh frontend   # 只构建前端
 # 环境变量:
-#   OCTOPUS_BUILD_CPUS   限制的核心数, 默认 4
-#   OCTOPUS_GOCACHE      Go 构建缓存目录, 默认 ~/.cache/go-build
+#   OCTOPUS_BUILD_CPUS      限制的核心数, 默认 4
+#   OCTOPUS_GOCACHE         Go 构建缓存目录, 默认 ~/.cache/go-build
+#   SKIP_FRONTEND_CHECK=1   跳过"前端是否过期"的检查(明知 static/out 是最新的才用)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,7 +28,29 @@ OUTPUT="${ROOT}/build/bin/octopus-local"
 
 mkdir -p "${GOCACHE_HOST}" "${COREPACK_HOST}"
 
+# needs_frontend_build 判断 web/src 是否有比 static/out 更新的文件。
+#
+# 存在的理由: static/out 由 //go:embed 编进二进制, 前端没有重新 build 就直接编后端, 嵌进去的
+# 还是上一版页面 —— 现象正是"改了前端但没生效"。Go 的构建缓存本身不会造成这种陈旧(它按内容哈希,
+# static/out 一变 main 包就会重编), 出问题的永远是"前端压根没构建"这一步。
+#
+# 只比时间戳, 不参与 Go 的缓存判定; 目录不存在(首次构建)也算需要构建。
+needs_frontend_build() {
+    [ -d "${ROOT}/static/out" ] || return 0
+    local src_newest out_newest
+    src_newest=$(find "${ROOT}/web/src" "${ROOT}/web/index.html" "${ROOT}/web/vite.config.ts" \
+        -type f -printf '%T@\n' 2>/dev/null | sort -nr | head -1)
+    out_newest=$(find "${ROOT}/static/out" -type f -printf '%T@\n' 2>/dev/null | sort -nr | head -1)
+    [ -n "${src_newest}" ] || return 1
+    [ -n "${out_newest}" ] || return 0
+    awk -v src="${src_newest}" -v out="${out_newest}" 'BEGIN { exit !(src > out) }'
+}
+
 build_backend() {
+    if [ "${SKIP_FRONTEND_CHECK:-0}" != "1" ] && needs_frontend_build; then
+        echo "frontend sources are newer than static/out, building frontend first"
+        build_frontend
+    fi
     echo "building backend (cpus=${CPUS})"
     docker run --rm --cpus="${CPUS}" -e CGO_ENABLED=0 \
         -v "${ROOT}":/src \
