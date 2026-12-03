@@ -22,9 +22,13 @@ docker run --rm -v "$PWD":/src -w /src/web \
 ```bash
 docker run --rm -v "$PWD":/src -w /src \
   -v octopus-go-mod:/go/pkg/mod -v octopus-go-build-cache:/root/.cache/go-build \
-  golang:1.26 sh -c "CGO_ENABLED=0 go build -a -tags=jsoniter -buildvcs=false \
+  golang:1.26 sh -c "CGO_ENABLED=0 go build -tags=jsoniter -buildvcs=false \
     -ldflags='<见下五个注入点>' -o build/docker/linux/amd64/octopus ."
 ```
+
+> 构建缓存必须挂载(`/root/.cache/go-build` 用命名卷或宿主目录均可)。`docker run --rm` 不挂时
+> 每次都在容器里从零编译全部依赖, 产物随容器销毁, 这是"每次构建风扇狂转一两分钟"的真正原因。
+> 本地日常构建用 `./scripts/build-local.sh`(已封装缓存挂载 + CPU 限核 + 前端过期检测)。
 
 ldflags 注入点(module 路径 `github.com/bestruirui/octopus`,五个全注,缺一会导致 Info 页/更新指向/版本显示不一致):
 `conf.Version` / `conf.Commit` / `conf.BuildTime` / `conf.Author=aks1235` / `conf.Repo=https://github.com/aks1235/octopus`
@@ -43,11 +47,11 @@ ldflags 注入点(module 路径 `github.com/bestruirui/octopus`,五个全注,缺
 | 条件 | 后果/要求 |
 |---|---|
 | 前端容器只挂 `web/` 子目录 | vite outDir 相对解析落容器根 `/static/out`,产物随容器销毁——**必须挂仓库根** |
-| 后端不加 `-a` | go build 缓存误判 go:embed 未变,static/out 改动不进二进制(前端产物滞后)——**必须 -a** |
+| 后端不加 `-a` | **不需要 `-a`。旧规则"缓存误判 go:embed"是错的, 2026-12-03 实测推翻**: `//go:embed` 把 `static/out` 的**内容**纳入主包哈希, 目录一变必然重编; 验证方式是二进制里能查到当次构建的 `log-*.js` chunk 名(`python3 -c "print(b'log-xxx.js' in open('build/bin/octopus','rb').read())"`)。`-a` 会强制重编标准库与全部依赖, 是构建时风扇长时间全速的主因 —— **不要再用** |
 | `go test ./...` 全输出 `[no test files]` | 上游 v0.13.2 无任何测试,**这是正常输出但不是质量证明**;回归验证只能靠 octopus-verify 冒烟闭环 |
 | 上游文件出现 lint 错 | 上游 CI 不跑 lint(v0.13.2 自带 3 错已修:`ItemList.tsx` 未用变量、`chart.tsx` fast-refresh)。新出现的按最小修复原则处理并记录偏离 |
 | vite build 后 `git status` 出现 `D static/out/README.md` | emptyOutDir 清掉跟踪占位,提交前 `git checkout -- static/out/README.md` 还原(已知噪音) |
-| 只跑 `docker compose build` 就起容器 | **镜像里还是旧代码**。Dockerfile.alpine 仅 `COPY build/docker/${TARGETPLATFORM}/octopus` 预编译二进制(前端经 go:embed 嵌入),compose build 不编译任何东西——改代码后必须先走「前端构建→后端 `-a` 编译产出该路径二进制」,再 compose build(2026-09-10 冒烟实测踩中,服务旧 UI) |
+| 只跑 `docker compose build` 就起容器 | **镜像里还是旧代码**。Dockerfile.alpine 仅 `COPY build/docker/${TARGETPLATFORM}/octopus` 预编译二进制(前端经 go:embed 嵌入),compose build 不编译任何东西——改代码后必须先走「前端构建 → 后端编译产出该路径二进制」,再 compose build(2026-09-10 冒烟实测踩中,服务旧 UI) |
 | 验证"服务端跑的是新代码"只看 index.html 引用的 JS | 懒加载分包(如 `channel-*.js`)不在 index.html 里,且同前缀有多分包(1KB/26KB 各一)。按宿主 `static/out/assets/` 产物名逐个 curl 验证,取内容命中的那个 |
 
 ### 5. Good/Base/Bad Cases
