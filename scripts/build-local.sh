@@ -38,7 +38,9 @@ mkdir -p "${GOCACHE_HOST}" "${COREPACK_HOST}"
 needs_frontend_build() {
     [ -d "${ROOT}/static/out" ] || return 0
     local src_newest out_newest
-    src_newest=$(find "${ROOT}/web/src" "${ROOT}/web/index.html" "${ROOT}/web/vite.config.ts" \
+    src_newest=$(find "${ROOT}/web/src" "${ROOT}/web/public" \
+        "${ROOT}/web/index.html" "${ROOT}/web/vite.config.ts" \
+        "${ROOT}/web/package.json" "${ROOT}/web/pnpm-lock.yaml" \
         -type f -printf '%T@\n' 2>/dev/null | sort -nr | head -1)
     out_newest=$(find "${ROOT}/static/out" -type f -printf '%T@\n' 2>/dev/null | sort -nr | head -1)
     [ -n "${src_newest}" ] || return 1
@@ -65,11 +67,13 @@ build_frontend() {
     echo "building frontend (cpus=${CPUS})"
     # corepack 缓存挂到宿主: 否则每个新容器都要重新下载 pnpm(约 8 秒, 还要联网)。
     # eslint 带 --cache: 第二次起只检查改过的文件, 项目大了差别很明显。
+    # --cache-strategy content 按内容而非时间戳判定: 从 Windows 侧改过的文件 mtime 可能不可靠,
+    # 按 mtime 跳过检查会漏掉真正的错误; 按内容判定只多算一次哈希, 不影响"跳过解析"的收益。
     docker run --rm --cpus="${CPUS}" \
         -v "${ROOT}":/app \
         -v "${COREPACK_HOST}":/root/.cache/node/corepack \
         -w /app/web node:22-alpine \
-        sh -c 'corepack enable >/dev/null 2>&1; pnpm exec eslint --cache && pnpm build'
+        sh -c 'corepack enable >/dev/null 2>&1; pnpm exec eslint --cache --cache-strategy content && pnpm build'
 }
 
 case "${1:-all}" in
