@@ -93,6 +93,7 @@ const FALLBACK_CLIENT_CONFIGS: Record<string, FallbackClientConfig> = {
     'rovidev': { icon: Scan, color: '#3B82F6', labelKey: 'rovidev' },
     'tabnine': { icon: Puzzle, color: '#6B4EFF', labelKey: 'tabnine' },
     'tongyi-lingma': { icon: Moon, color: '#6B4EFF', labelKey: 'tongyiLingma' },
+    'hermes': { icon: Brain, color: '#A855F7', labelKey: 'hermes' },
 };
 
 // ClientIconBadge 展示请求来源客户端的图标, 未识别(空串)时不渲染。

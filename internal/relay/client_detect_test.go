@@ -33,6 +33,10 @@ func TestDetectClient(t *testing.T) {
 		{"anthropic-typescript/0.92.0", "anthropic-ts"},
 		{"openai/python/2.33.0", "openai-python"},
 		{"openai/js/4.0.0", "openai-js"},
+		// Hermes 走 openai SDK 时默认 UA 是 OpenAI/Python, 必须自己报 Hermes/x.y.z 才能被认出;
+		// 短词边界匹配保证 hermesenabler 这类词不会误命中。
+		{"Hermes/0.23.3", "hermes"},
+		{"hermes-agent/0.23.3", "hermes"},
 		{"RooCode/3.5.0", "roo-code"},
 		{"roo-code/1.0", "roo-code"},
 		{"aider/0.50.0", "aider"},
@@ -65,16 +69,17 @@ func TestDetectClient(t *testing.T) {
 		{"Cline/3.5.0 OpenAI/JS 4.50.0", "cline"},
 
 		// 边界匹配防误匹配
-		{"champ/1.0", ""},      // 不应匹配 amp
-		{"example/1.0", ""},    // 不应匹配 amp
-		{"amplitude/1.0", ""},  // 不应匹配 amp
-		{"crushed/1.0", ""},    // 不应匹配 crush
-		{"recognized/1.0", ""}, // 不应匹配 zed
-		{"mongoose/1.0", ""},   // 不应匹配 goose
-		{"warped/1.0", ""},     // 不应匹配 warp
-		{"classmate/1.0", ""},  // 不应匹配 comate
-		{"Android/1.0", ""},    // 不应匹配 droid
-		{"factory/1.0", ""},    // 不应匹配 factory-droid
+		{"champ/1.0", ""},         // 不应匹配 amp
+		{"example/1.0", ""},       // 不应匹配 amp
+		{"amplitude/1.0", ""},     // 不应匹配 amp
+		{"crushed/1.0", ""},       // 不应匹配 crush
+		{"recognized/1.0", ""},    // 不应匹配 zed
+		{"mongoose/1.0", ""},      // 不应匹配 goose
+		{"warped/1.0", ""},        // 不应匹配 warp
+		{"classmate/1.0", ""},     // 不应匹配 comate
+		{"hermesenabler/1.0", ""}, // 不应匹配 hermes
+		{"Android/1.0", ""},       // 不应匹配 droid
+		{"factory/1.0", ""},       // 不应匹配 factory-droid
 
 		// 未知 UA
 		{"Mozilla/5.0", ""},

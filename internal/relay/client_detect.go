@@ -92,6 +92,9 @@ var clientRules = []clientRule{
 	{patterns: []string{"baidu-comate", "comate"}, name: "baidu-comate"},
 	// 通义灵码 (Tongyi Lingma): UA = "lingma/x.x.x"
 	{patterns: []string{"tongyi-lingma", "lingma"}, name: "tongyi-lingma"},
+	// Hermes Agent: UA = "Hermes/x.y.z"（短词，边界匹配，避免命中 hermesenabler 之类）
+	// 必须在通用 SDK 之前: Hermes 走 openai SDK 时若不改 UA, 会落到 openai-python, 两者无法区分。
+	{patterns: []string{"hermes"}, name: "hermes"},
 
 	// === 通用 SDK（优先级最低，放在最后） ===
 	// Anthropic TypeScript SDK: UA = "anthropic-typescript/x.x.x"
