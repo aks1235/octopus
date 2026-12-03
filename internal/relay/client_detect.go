@@ -44,6 +44,10 @@ var clientRules = []clientRule{
 	{patterns: []string{"amp"}, name: "amp"},
 	// auto-coder: UA = "auto-coder/x.x.x"
 	{patterns: []string{"auto-coder", "autocoder"}, name: "auto-coder"},
+	// WorkBuddy: UA = "WorkBuddy/x.y.z"。
+	// 必须排在 CodeBuddy 之前: WorkBuddy 底层跑的是 CodeBuddy 引擎, UA 里可能同时出现两个名字,
+	// 先命中谁取决于这里的顺序。
+	{patterns: []string{"workbuddy", "work-buddy"}, name: "workbuddy"},
 	// CodeBuddy
 	{patterns: []string{"codebuddy", "code-buddy"}, name: "codebuddy"},
 	// Codebuff

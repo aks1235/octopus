@@ -37,6 +37,11 @@ func TestDetectClient(t *testing.T) {
 		// 短词边界匹配保证 hermesenabler 这类词不会误命中。
 		{"Hermes/0.23.3", "hermes"},
 		{"hermes-agent/0.23.3", "hermes"},
+		{"WorkBuddy/1.2.0", "workbuddy"},
+		{"work-buddy/1.2.0", "workbuddy"},
+		// 同时带两个名字时按规则表顺序判给 WorkBuddy, 而不是底层的 CodeBuddy。
+		{"WorkBuddy/1.2.0 CodeBuddy/3.0", "workbuddy"},
+		{"CodeBuddy/3.0", "codebuddy"},
 		{"RooCode/3.5.0", "roo-code"},
 		{"roo-code/1.0", "roo-code"},
 		{"aider/0.50.0", "aider"},

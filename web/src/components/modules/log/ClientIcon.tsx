@@ -23,6 +23,7 @@ import KiroIcon from '@thesvg/react/kiro';
 import OpenCodeIcon from '@thesvg/react/opencode';
 import OpenHandsIcon from '@thesvg/react/openhands';
 import NousResearchHermesIcon from '@thesvg/react/nousresearch-hermes';
+import WorkBuddyIcon from '@thesvg/react/workbuddy';
 import QwenIcon from '@thesvg/react/qwen';
 import ReplitIcon from '@thesvg/react/replit';
 import TraeIcon from '@thesvg/react/trae';
@@ -78,6 +79,7 @@ const OFFICIAL_CLIENT_CONFIGS: Record<string, OfficialClientConfig> = {
     'openai-js': { Icon: OpenAIIcon, color: '#10A37F', labelKey: 'openaiJs' },
     // 用 nousresearch-hermes 而不是 hermes: 后者是另一家同名品牌(#0091CD), 与本项目无关。
     'hermes': { Icon: NousResearchHermesIcon, color: '#9CA3AF', labelKey: 'hermes' },
+    'workbuddy': { Icon: WorkBuddyIcon, color: '#01C886', labelKey: 'workbuddy' },
 };
 
 // lucide 兜底表: 仅收录官方图标缺失的客户端。
