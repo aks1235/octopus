@@ -78,10 +78,13 @@ function WindowRow({ window, now }: { window: PlanQuotaWindow; now: number }) {
                     style={{ width: `${remaining}%` }}
                 />
             </div>
-            {/* 绝对用量在窄屏隐去: 百分比与进度条已表达同一件事, 弹窗收窄时优先保住可读性。 */}
-            <span className="hidden w-[104px] shrink-0 text-right text-[11px] tabular-nums text-muted-foreground @md/stats:inline">
-                {formatCount(window.used)} / {formatCount(window.total)}
-            </span>
+            {/* 绝对用量在窄屏隐去: 百分比与进度条已表达同一件事, 弹窗收窄时优先保住可读性。
+                上游只给百分比、不给绝对量的厂商(OpenCode Go)不渲染这一列, 免得出现 "0 / 0"。 */}
+            {window.total > 0 && (
+                <span className="hidden w-[104px] shrink-0 text-right text-[11px] tabular-nums text-muted-foreground @md/stats:inline">
+                    {formatCount(window.used)} / {formatCount(window.total)}
+                </span>
+            )}
             <span className={`w-14 shrink-0 text-right text-[11px] tabular-nums ${remaining <= 10 ? 'text-destructive' : 'text-card-foreground'}`}>
                 {t('remaining', { percent: Math.round(remaining) })}
             </span>

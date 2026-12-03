@@ -93,6 +93,29 @@ func ChannelStatsList() []model.ChannelStats {
 	return stats
 }
 
+// ChannelKeyFirst 返回渠道里第一条启用的凭据, 供"每渠道只需一把 key"的旁路调用使用,
+// 目前是 OpenCode Go 的套餐额度采集。
+//
+// 按主键取最小的一条而非缓存遍历的第一条: 缓存遍历顺序随机, 同一渠道多条凭据时会让两次采集
+// 用上不同的 key; 额度是套餐级共享窗口, 不同 key 查到的结果相同, 但结果不该在两次刷新之间跳。
+// 没有启用凭据时返回 false 而不是空 key —— 空 key 打到上游只会换来一个 401, 不如在这里说清楚。
+func ChannelKeyFirst(channelID int) (model.ChannelKeyConfig, bool) {
+	var picked model.ChannelKey
+	found := false
+	for _, channelKey := range channelKeyCache.GetAll() {
+		if channelKey.ChannelID != channelID || !channelKey.Enabled {
+			continue
+		}
+		if !found || channelKey.ID < picked.ID {
+			picked, found = channelKey, true
+		}
+	}
+	if !found {
+		return model.ChannelKeyConfig{}, false
+	}
+	return picked.ChannelKeyConfig, true
+}
+
 // ChannelKeyStatsList 返回指定渠道各凭据的累计统计, 供统计页在模型维度之外按凭据维度查看。
 // 与 ChannelStatsList 同一来源与新鲜度: 凭据统计由转发链路在内存累加并定时落库, 此处只读缓存副本, 不做聚合。
 // 不带凭据明文: 统计页只看名称与计数, 明文只在编辑表单里用得上。

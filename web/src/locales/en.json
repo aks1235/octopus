@@ -826,6 +826,8 @@
                 "vendor": "Quota provider",
                 "vendorNone": "Not collected",
                 "vendorVolcengine": "Volcengine Ark",
+                "vendorOpencode": "OpenCode Go",
+                "opencodeHint": "The usage endpoint reuses the first enabled key on this channel — no account-level credentials needed. It only reports the shared 5-hour, weekly and monthly windows.",
                 "vendorHint": "Subscription quota lives on the cloud control plane; the inference key cannot read it. An account-level AK/SK pair is required.",
                 "kind": "Plan type",
                 "kindAgentPlan": "Agent Plan",

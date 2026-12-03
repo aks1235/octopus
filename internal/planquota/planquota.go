@@ -25,9 +25,14 @@ import (
 // VendorVolcengine 是火山方舟的厂商标识, 与渠道配置里的 plan_quota_vendor 对应。
 const VendorVolcengine = "volcengine"
 
+// VendorOpencode 是 OpenCode Go 的厂商标识。
+// 它不需要另填凭证: 额度接口与推理共用渠道里的第一条启用 key, 因此选它之后 AK/SK 两组留空即可。
+const VendorOpencode = "opencode"
+
 // providers 是已支持的厂商实现。新增一家只需在此登记, 渠道配置改厂商标识即可生效。
 var providers = map[string]quota.Provider{
 	VendorVolcengine: quota.VolcengineProvider{},
+	VendorOpencode:   quota.OpencodeProvider{},
 }
 
 // refreshLocks 让同一渠道的采集串行: 定时任务与手动刷新可能同时打到同一渠道,
@@ -108,6 +113,15 @@ func Refresh(ctx context.Context, channel model.Channel) error {
 		AccessKeyID:     channel.PlanQuotaAccessKeyID,
 		SecretAccessKey: channel.PlanQuotaSecretAccessKey,
 		Kind:            planKind(channel.PlanQuotaKind),
+	}
+	// OpenCode 的额度接口与推理共用一把 key, 不需要用户再填一遍: 直接取渠道里第一条启用的凭据。
+	// 多条凭据时只查第一条 —— 上游的额度是套餐级共享窗口, 各 key 的额度不相加, 逐条查没有意义。
+	if channel.PlanQuotaVendor == VendorOpencode {
+		key, ok := op.ChannelKeyFirst(channel.ID)
+		if !ok {
+			return saveFailure(channel, fmt.Errorf("opencode plan quota: channel has no enabled key"))
+		}
+		cred.APIKey = key.Key
 	}
 	snapshot, err := provider.Fetch(ctx, client, cred)
 	if err != nil {

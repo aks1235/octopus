@@ -41,11 +41,13 @@ type Snapshot struct {
 
 // Credential 是采集套餐额度所需的凭证。
 //
-// 与渠道的推理凭据是两回事: 套餐用量在云厂商的控制面上, 推理 key 调不通。
-// 火山实测报 "GetAFPUsage requires Volcengine Ark SSO STS", 必须用账号级 AK/SK 签名。
+// 两种形态并存: 火山这类云厂商的用量在控制面上, 推理 key 调不通, 必须用账号级 AK/SK 签名
+// (实测报 "GetAFPUsage requires Volcengine Ark SSO STS"); OpenCode 这类订阅制服务则把额度接口
+// 和推理挂在同一个 key 上, 直接 Bearer 即可。各 Provider 只读自己需要的那一组。
 type Credential struct {
 	AccessKeyID     string
 	SecretAccessKey string
+	APIKey          string // 额度与推理共用一把 key 的厂商使用; 目前是 OpenCode Go。
 	Kind            string // KindAgentPlan 或 KindCodingPlan。
 }
 

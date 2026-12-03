@@ -53,7 +53,7 @@ type ChannelConfig struct {
 	Official bool `json:"official" gorm:"default:false"`
 	// 套餐额度采集配置。订阅制套餐(Coding Plan / Token Plan 一类)的真实余量只在云厂商控制面上,
 	// 推理 key 调不通, 必须用账号级 AK/SK 签名另发一路请求; 留空则本渠道不采集额度。
-	PlanQuotaVendor          string `json:"plan_quota_vendor" gorm:"default:''"`                                                // 采集厂商; 目前只支持 volcengine。
+	PlanQuotaVendor          string `json:"plan_quota_vendor" gorm:"default:''"`                                                // 采集厂商: volcengine / opencode。
 	PlanQuotaKind            string `json:"plan_quota_kind" gorm:"default:''"`                                                  // 套餐类型: agent_plan / coding_plan。
 	PlanQuotaAccessKeyID     string `json:"plan_quota_access_key_id" gorm:"column:plan_quota_access_key_id;default:''"`         // 云账号 AccessKey ID。
 	PlanQuotaSecretAccessKey string `json:"plan_quota_secret_access_key" gorm:"column:plan_quota_secret_access_key;default:''"` // 云账号 SecretAccessKey; 读取不回传。

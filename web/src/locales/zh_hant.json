@@ -826,6 +826,8 @@
                 "vendor": "額度擷取廠商",
                 "vendorNone": "不擷取",
                 "vendorVolcengine": "火山方舟",
+                "vendorOpencode": "OpenCode Go",
+                "opencodeHint": "額度介面與推理共用渠道裡第一把啟用的 key，無需另填帳號級金鑰。只提供 5 小時、週、月三個共享窗口，選好廠商即可回到渠道頁重新整理。",
                 "vendorHint": "訂閱套餐的真實餘量只在雲廠商控制面上，推理 key 查不到，需要單獨設定帳號級 AK/SK。",
                 "kind": "套餐類型",
                 "kindAgentPlan": "Agent Plan",

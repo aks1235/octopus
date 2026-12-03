@@ -9,8 +9,10 @@ const selectClassName = 'h-9 w-full rounded-xl border border-border bg-backgroun
 /**
  * FormPlanQuota 配置订阅套餐额度的采集。
  *
- * 与推理凭据分开是有意的: 套餐用量在云厂商的控制面上, 只认账号级 AK/SK,
- * 渠道里那把推理 key 调过去会被上游拒绝。留空厂商即整组关闭, 不采集也不占面板。
+ * 两种厂商的凭证形态不同, 表单因此分叉:
+ * - 火山方舟: 用量在云控制面上, 只认账号级 AK/SK, 渠道里那把推理 key 调过去会被上游拒绝;
+ * - OpenCode Go: 额度接口与推理共用同一把 key, 后端直接取渠道的第一条启用凭据, 无需再填。
+ * 留空厂商即整组关闭, 不采集也不占面板。
  */
 export function FormPlanQuota({ state, setState, idPrefix }: {
     state: ChannelFormState;
@@ -18,7 +20,8 @@ export function FormPlanQuota({ state, setState, idPrefix }: {
     idPrefix: string;
 }) {
     const t = useTranslations('channel.form.planQuota');
-    const enabled = state.plan_quota_vendor !== '';
+    // OpenCode 不需要套餐类型: 上游只返回三个共享窗口, 没有 Agent/Coding 之分。
+    const needsCredentials = state.plan_quota_vendor === 'volcengine';
 
     return (
         <div className="space-y-4 pt-2">
@@ -30,18 +33,21 @@ export function FormPlanQuota({ state, setState, idPrefix }: {
                     onChange={(e) => setState({
                         ...state,
                         plan_quota_vendor: e.target.value,
-                        // 选中厂商时补上默认套餐类型, 免得用户还要多选一次; 关闭时整组清空。
-                        plan_quota_kind: e.target.value ? (state.plan_quota_kind || 'agent_plan') : '',
+                        // 火山需要套餐类型, 选中时补默认值; 其它厂商与关闭状态一律清空, 免得留一份无主的 kind。
+                        plan_quota_kind: e.target.value === 'volcengine' ? (state.plan_quota_kind || 'agent_plan') : '',
                     })}
                     className={selectClassName}
                 >
                     <option value="">{t('vendorNone')}</option>
                     <option value="volcengine">{t('vendorVolcengine')}</option>
+                    <option value="opencode">{t('vendorOpencode')}</option>
                 </select>
-                <p className="text-xs text-muted-foreground">{t('vendorHint')}</p>
+                <p className="text-xs text-muted-foreground">
+                    {state.plan_quota_vendor === 'opencode' ? t('opencodeHint') : t('vendorHint')}
+                </p>
             </div>
 
-            {enabled && (
+            {needsCredentials && (
                 <>
                     <div className="space-y-2">
                         <Label htmlFor={`${idPrefix}-plan-kind`}>{t('kind')}</Label>

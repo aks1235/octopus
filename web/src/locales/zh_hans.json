@@ -826,6 +826,8 @@
                 "vendor": "额度采集厂商",
                 "vendorNone": "不采集",
                 "vendorVolcengine": "火山方舟",
+                "vendorOpencode": "OpenCode Go",
+                "opencodeHint": "额度接口与推理共用渠道里的第一把启用 key，无需另填账号级密钥。只提供 5 小时、周、月三个共享窗口，选好厂商即可回到渠道页刷新。",
                 "vendorHint": "订阅套餐的真实余量只在云厂商控制面上，推理 key 查不到，需要单独配置账号级 AK/SK。",
                 "kind": "套餐类型",
                 "kindAgentPlan": "Agent Plan",
