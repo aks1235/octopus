@@ -6,7 +6,13 @@ static/out/*
 !static/out/README.md
 .vscode
 .ace-tool/
-.claude/
+# .claude/ 下大都是 trellis 本地生成物, 只跟踪本项目自己的两个 skill:
+# 它们记录了构建/发版的实际坑, 是团队资产, 换机器重装后要能跟着仓库回来。
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/octopus-verify/
+!.claude/skills/octopus-publish/
 .trellis/.backup-*
 .trellis/worktrees/
 .trellis/.template-hashes.json
