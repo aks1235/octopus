@@ -22,6 +22,7 @@ import KiloCodeIcon from '@thesvg/react/kilo-code';
 import KiroIcon from '@thesvg/react/kiro';
 import OpenCodeIcon from '@thesvg/react/opencode';
 import OpenHandsIcon from '@thesvg/react/openhands';
+import NousResearchHermesIcon from '@thesvg/react/nousresearch-hermes';
 import QwenIcon from '@thesvg/react/qwen';
 import ReplitIcon from '@thesvg/react/replit';
 import TraeIcon from '@thesvg/react/trae';
@@ -75,6 +76,8 @@ const OFFICIAL_CLIENT_CONFIGS: Record<string, OfficialClientConfig> = {
     'anthropic-ts': { Icon: AnthropicIcon, color: '#D97757', labelKey: 'anthropicTs' },
     'openai-python': { Icon: OpenAIIcon, color: '#10A37F', labelKey: 'openaiPython' },
     'openai-js': { Icon: OpenAIIcon, color: '#10A37F', labelKey: 'openaiJs' },
+    // 用 nousresearch-hermes 而不是 hermes: 后者是另一家同名品牌(#0091CD), 与本项目无关。
+    'hermes': { Icon: NousResearchHermesIcon, color: '#9CA3AF', labelKey: 'hermes' },
 };
 
 // lucide 兜底表: 仅收录官方图标缺失的客户端。
@@ -93,7 +96,6 @@ const FALLBACK_CLIENT_CONFIGS: Record<string, FallbackClientConfig> = {
     'rovidev': { icon: Scan, color: '#3B82F6', labelKey: 'rovidev' },
     'tabnine': { icon: Puzzle, color: '#6B4EFF', labelKey: 'tabnine' },
     'tongyi-lingma': { icon: Moon, color: '#6B4EFF', labelKey: 'tongyiLingma' },
-    'hermes': { icon: Brain, color: '#A855F7', labelKey: 'hermes' },
 };
 
 // ClientIconBadge 展示请求来源客户端的图标, 未识别(空串)时不渲染。
