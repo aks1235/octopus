@@ -4,8 +4,10 @@
 # 1) 挂载 Go 构建缓存。默认的 `docker run --rm` 每次都在容器里从零编译所有依赖,
 #    产物随容器销毁, 下次再来一遍 —— 这是构建时风扇长时间全速的主因。
 #    挂到宿主后, 只有改动过的包会重编, 典型增量构建在 3 秒量级。
-# 2) 限制容器 CPU。编译默认吃满所有核心, 笔记本风扇转速跟着功耗走;
-#    限到 4 核后峰值功耗明显下降, 代价只是首次全量编译慢一点。
+# 2) 限制容器 CPU。编译默认吃满所有核心, 笔记本风扇转速跟着功耗走。
+#    默认限到 2 核: vite 那一步(babel 跑 React Compiler)是 CPU 密集的单线程活, 给 4 核也只是
+#    把风扇拉得更高、并不会快多少; 2 核下前端多花几秒, 但转速明显压得住。
+#    赶时间时用 OCTOPUS_BUILD_CPUS=4 临时放开。
 # 3) 编后端前检查 web/src 是否比 static/out 新, 新的话先构建前端。
 #    static/out 由 //go:embed 编进二进制, 前端没重新 build 就编后端, 嵌进去的仍是旧页面 ——
 #    "改了前端却没生效"就是这么来的, 与 Go 缓存无关(它按内容哈希, 不会陈旧)。
@@ -15,13 +17,13 @@
 #   ./scripts/build-local.sh backend    # 只编译后端; 前端有改动时会自动先构建前端
 #   ./scripts/build-local.sh frontend   # 只构建前端
 # 环境变量:
-#   OCTOPUS_BUILD_CPUS      限制的核心数, 默认 4
+#   OCTOPUS_BUILD_CPUS      限制的核心数, 默认 2(更安静); 4 更快但风扇会明显提速
 #   OCTOPUS_GOCACHE         Go 构建缓存目录, 默认 ~/.cache/go-build
 #   SKIP_FRONTEND_CHECK=1   跳过"前端是否过期"的检查(明知 static/out 是最新的才用)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CPUS="${OCTOPUS_BUILD_CPUS:-4}"
+CPUS="${OCTOPUS_BUILD_CPUS:-2}"
 GOCACHE_HOST="${OCTOPUS_GOCACHE:-$HOME/.cache/go-build}"
 COREPACK_HOST="${OCTOPUS_COREPACK:-$HOME/.cache/node/corepack}"
 OUTPUT="${ROOT}/build/bin/octopus-local"
