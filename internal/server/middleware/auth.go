@@ -20,8 +20,12 @@ func Auth() gin.HandlerFunc {
 			c.Abort()
 			return
 		}
-		claims, ok := auth.ParseTokenClaims(token)
-		if !ok {
+		claims, err := auth.ParseTokenClaimsErr(token)
+		if err != nil {
+			// 不打印 token 本身: 它是可直接复用的凭据, 而错误原因已经足够定位问题 ——
+			// expired 表示凭据自然到期, signature 类错误说明用户名或密码变过(改密/恢复备份),
+			// 两种情况的处置完全不同, 线上只回一个 401 就只能靠猜。
+			log.Warnf("auth cookie rejected: %v", err)
 			c.SetCookie("auth", "", -1, "/", "", false, false)
 			resp.Error(c, http.StatusUnauthorized, resp.ErrUnauthorized)
 			c.Abort()

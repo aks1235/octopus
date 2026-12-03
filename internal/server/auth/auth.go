@@ -41,6 +41,19 @@ func VerifyJWTToken(token string) bool {
 // ParseTokenClaims 校验 token 并返回声明，口径与 VerifyJWTToken 一致。
 // 额外暴露 iat/exp，供中间件判断是否需要滑动续期。
 func ParseTokenClaims(token string) (*jwt.RegisteredClaims, bool) {
+	claims, err := ParseTokenClaimsErr(token)
+	if err != nil {
+		return nil, false
+	}
+	return claims, true
+}
+
+// ParseTokenClaimsErr 与 ParseTokenClaims 同口径，但把失败原因交回调用方。
+//
+// 存在的理由是排查"隔一夜就被踢回登录页"这类问题：cookie 没带过来、过期、
+// 还是签名与当前用户名密码对不上（改过密码/恢复过备份），三种原因的处理完全不同，
+// 只回一个 bool 就只能靠猜。中间件只在失败时调用，不进入正常路径。
+func ParseTokenClaimsErr(token string) (*jwt.RegisteredClaims, error) {
 	claims := &jwt.RegisteredClaims{}
 	jwtToken, err := jwt.ParseWithClaims(token, claims,
 		func(token *jwt.Token) (interface{}, error) {
@@ -50,10 +63,13 @@ func ParseTokenClaims(token string) (*jwt.RegisteredClaims, bool) {
 		},
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 	)
-	if err != nil || !jwtToken.Valid {
-		return nil, false
+	if err != nil {
+		return nil, err
 	}
-	return claims, true
+	if !jwtToken.Valid {
+		return nil, jwt.ErrTokenInvalidClaims
+	}
+	return claims, nil
 }
 
 // RenewalExpire 判断是否需要滑动续期：当剩余有效期不足签发时长的一半时，
