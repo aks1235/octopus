@@ -15,6 +15,7 @@ import { GroupEditor, type GroupEditorValues } from './Editor';
 import { channelOrderOf } from './utils';
 import { useGroupTest } from './useGroupTest';
 import { ProbeHistoryDialog } from './ProbeHistoryDialog';
+import { useDeadlineClock } from './useDeadlineClock';
 import {
     MorphingDialog,
     MorphingDialogContainer,
@@ -35,7 +36,17 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
     const { setIsOpen } = useMorphingDialog();
     const t = useTranslations('group');
     return (
-        <MorphingDialogDescription className="flex-1 min-h-0 overflow-hidden">
+        <MorphingDialogDescription
+            // 同渠道详情: 编辑器内容不参与 shared-layout 的投影校正, 只让外层容器做形变。
+            // 800+ 行的 GroupEditor 跟着 28px 图标一起缩放, Framer 要逐帧遍历整棵子树。
+            disableLayoutAnimation
+            variants={{
+                initial: { opacity: 0 },
+                animate: { opacity: 1 },
+                exit: { opacity: 0 },
+            }}
+            className="flex-1 min-h-0 overflow-hidden"
+        >
             <GroupEditor
                 key={`edit-group-${group.id}`}
                 groupId={group.id}
@@ -56,7 +67,7 @@ function EditDialogContent({ group, displayMembers, isSubmitting, onSubmit }: Ed
     );
 }
 
-export const GroupCard = memo(function GroupCard({ group, now, isList = false }: { group: Group; now: number; isList?: boolean }) {
+export const GroupCard = memo(function GroupCard({ group, isList = false }: { group: Group; isList?: boolean }) {
     const t = useTranslations('group');
     const tProbe = useTranslations('group.probe');
     const updateGroup = useUpdateGroup();
@@ -120,8 +131,14 @@ export const GroupCard = memo(function GroupCard({ group, now, isList = false }:
     const submitOrderPending = updateGroup.isPending || saveChannelOrder.isPending;
 
     // 重置冷却入口只在存在未到期冷却时渲染: 手动模式冷却本就不适用, 无冷却时按钮无意义(不渲染比禁用更干净)。
-    const hasActiveCooldown = group.mode !== 'manual' &&
-        Object.values(group.runtime.cooldowns ?? {}).some((until) => until > now);
+    // 这里用一次 Date.now() 而不是接一个每秒推进的 now: 按钮晚一拍消失没有影响,
+    // 而把 now 灌进卡片会让整张卡(含全部成员行)每秒重渲染一次 —— 网格形态下就是几百行。
+    const cooldownDeadline = useMemo(() => {
+        const untils = Object.values(group.runtime.cooldowns ?? {});
+        return untils.length > 0 ? Math.max(...untils) : 0;
+    }, [group.runtime.cooldowns]);
+    const cooldownClock = useDeadlineClock(group.mode === 'manual' ? 0 : cooldownDeadline);
+    const hasActiveCooldown = group.mode !== 'manual' && cooldownDeadline > cooldownClock;
 
     const handleResetCooldown = useCallback(() => {
         resetCooldown.mutate(group.id, {
@@ -348,7 +365,6 @@ export const GroupCard = memo(function GroupCard({ group, now, isList = false }:
             onShowProbeHistory={setHistoryGrantId}
             activeItemId={group.runtime.current_item_id}
             group={group}
-            now={now}
             onDragStart={handleDragStart}
             onDrop={submitMembers}
             onDragFinish={handleDragFinish}

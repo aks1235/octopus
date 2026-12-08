@@ -249,7 +249,18 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
                         两个视图绝对定位重叠, 退场与入场同时进行: 串行会在两段动画之间留出谁都不在的空档。
                         重叠期间旧视图 pointer-events-none, 否则正在淡出的那份还能挡住点击。
                         位移方向表达前进与后退: 进编辑时表单自右侧推入, 返回统计时反向。 */}
-                    <MorphingDialogDescription className="relative h-[min(29rem,calc(100vh-10rem))]">
+                    <MorphingDialogDescription
+                        // 不参与 shared-layout 的投影校正: 592 行的 ChannelStats 跟着容器一起缩放,
+                        // Framer 要逐帧遍历整棵子树做反向缩放, 那正是打开瞬间掉帧的主因。
+                        // 外层容器照常 morph, 内容自己淡入 —— 与编辑表单的处理方式一致。
+                        disableLayoutAnimation
+                        variants={{
+                            initial: { opacity: 0 },
+                            animate: { opacity: 1 },
+                            exit: { opacity: 0 },
+                        }}
+                        className="relative h-[min(29rem,calc(100vh-10rem))]"
+                    >
                         <AnimatePresence initial={false}>
                             {openInEditing ? (
                                 <motion.div

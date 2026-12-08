@@ -14,7 +14,15 @@ export function CreateDialogContent() {
 
     return (
         <div className="w-screen max-w-full md:max-w-4xl h-[calc(100vh-2rem)] min-h-0 flex flex-col">
-            <MorphingDialogDescription className="flex-1 min-h-0 overflow-hidden">
+            <MorphingDialogDescription
+                disableLayoutAnimation
+                variants={{
+                    initial: { opacity: 0 },
+                    animate: { opacity: 1 },
+                    exit: { opacity: 0 },
+                }}
+                className="flex-1 min-h-0 overflow-hidden"
+            >
                 <GroupEditor
                     submitText={t('create.submit')}
                     submittingText={t('create.submitting')}

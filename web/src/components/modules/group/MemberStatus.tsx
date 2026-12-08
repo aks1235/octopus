@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useDeadlineClock } from './useDeadlineClock';
 import { CircleCheck } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { Badge } from '@/components/ui/badge';
@@ -9,7 +10,10 @@ import type { Group } from '@/api/group';
 interface MemberStatusProps {
     group: Group; // group 提供当前路由和成员冷却时间戳。
     itemId?: number; // itemId 是待展示状态的成员 ID。
-    now: number; // now 是所属列表共享的当前 Unix 毫秒时间。
+    // now 可选: 传了就用外部时钟(日志详情这类本来就有共享时钟的地方), 不传则按自己的
+    // deadline 起一个定时器。后者是常态 —— 让每个徽标只在自己倒计时时刷新,
+    // 而不是把整张分组卡每秒重渲染一遍。
+    now?: number;
     active?: boolean; // active 表示该成员当前正在使用。
     activeClassName?: string; // activeClassName 调整原有选中图标在不同列表中的间距。
 }
@@ -60,30 +64,35 @@ export function MemberStatus({ group, itemId, now, active = false, activeClassNa
     const t = useTranslations('group.card');
 
     // 故障转移与轮询都有冷却徽标; 亲和倒计时仅故障转移参与, 轮询即便状态里残留也不展示。
-    if (group.mode !== 'manual' && itemId !== undefined) {
-        const cooldownUntil = group.runtime.cooldowns[itemId] ?? 0;
-        const affinityUntil = group.mode === 'failover' && group.runtime.current_item_id === itemId
-            ? group.runtime.affinity_until
-            : 0;
-        if (now < cooldownUntil || now < affinityUntil) {
-            const cooling = now < cooldownUntil;
-            const deadline = cooling ? cooldownUntil : affinityUntil;
-            const label = t(cooling ? 'cooling' : 'affinity', { seconds: Math.ceil((deadline - now) / 1000) });
+    const cooldownUntil = group.mode !== 'manual' && itemId !== undefined
+        ? (group.runtime.cooldowns[itemId] ?? 0)
+        : 0;
+    const affinityUntil = group.mode === 'failover' && itemId !== undefined && group.runtime.current_item_id === itemId
+        ? group.runtime.affinity_until
+        : 0;
+    const deadline = Math.max(cooldownUntil, affinityUntil);
+    // 外部没给时钟时才自己起定时器; 无冷却/亲和(deadline 为 0)时函数体内不会创建 interval。
+    const internalNow = useDeadlineClock(now === undefined ? deadline : 0);
+    const current = now ?? internalNow;
 
-            return (
-                <Badge
-                    variant="outline"
-                    className={cn(
-                        'shrink-0 px-1.5 py-0 text-[10px] font-medium',
-                        cooling
-                            ? 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'
-                            : 'border-cyan-500/30 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400'
-                    )}
-                >
-                    {label}
-                </Badge>
-            );
-        }
+    if (current < cooldownUntil || current < affinityUntil) {
+        const cooling = current < cooldownUntil;
+        const target = cooling ? cooldownUntil : affinityUntil;
+        const label = t(cooling ? 'cooling' : 'affinity', { seconds: Math.ceil((target - current) / 1000) });
+
+        return (
+            <Badge
+                variant="outline"
+                className={cn(
+                    'shrink-0 px-1.5 py-0 text-[10px] font-medium',
+                    cooling
+                        ? 'border-orange-500/30 bg-orange-500/10 text-orange-600 dark:text-orange-400'
+                        : 'border-cyan-500/30 bg-cyan-500/10 text-cyan-600 dark:text-cyan-400'
+                )}
+            >
+                {label}
+            </Badge>
+        );
     }
 
     return active ? (

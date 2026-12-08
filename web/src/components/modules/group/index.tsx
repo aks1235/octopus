@@ -3,7 +3,6 @@ import { ArrowUpAZ } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { GroupCard } from './Card';
 import { CreateDialogContent } from './Create';
-import { useRuntimeClock } from './MemberStatus';
 import { useGroupList } from '@/api/group';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
@@ -52,7 +51,6 @@ export function GroupActions() {
 // Group 渲染分组列表正文。
 export function Group() {
     const { data: groups } = useGroupList(true, true);
-    const runtimeNow = useRuntimeClock(groups);
     const searchTerm = usePageActionsStore((state) => state.searchTerms.group || '');
     const sortOrder = usePageActionsStore((state) => state.sortOrders.group === 'desc' ? 'desc' : 'asc');
     const filter = usePageActionsStore((state) => state.groupFilter);
@@ -87,13 +85,9 @@ export function Group() {
             estimateItemHeight={isList ? 48 : 520}
             gap={isList ? 6 : 16}
             getItemKey={(group) => group.id}
-            renderItem={(group) => {
-                let deadline = group.runtime.affinity_until;
-                for (const cooldownUntil of Object.values(group.runtime.cooldowns)) {
-                    deadline = Math.max(deadline, cooldownUntil);
-                }
-                return <GroupCard group={group} now={deadline > runtimeNow ? runtimeNow : deadline} isList={isList} />;
-            }}
+            // 卡片不再接收共享时钟: 倒计时由各自的成员徽标自带定时器驱动,
+            // 数据不变时 GroupCard 的 memo 才真正生效。
+            renderItem={(group) => <GroupCard group={group} isList={isList} />}
         />
     );
 }

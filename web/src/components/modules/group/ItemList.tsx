@@ -126,7 +126,6 @@ function MemberItem({
     onShowProbeHistory,
     isActive,
     group,
-    now,
     isRemoving,
     showConfirmDelete = true,
     layoutScope,
@@ -139,7 +138,6 @@ function MemberItem({
     onShowProbeHistory?: (grantId: number) => void; // 缺省时不渲染历史按钮
     isActive?: boolean;
     group?: Group; // group 提供成员当前的冷却和亲和时间。
-    now: number; // now 是成员列表共享的当前 Unix 毫秒时间。
     isRemoving?: boolean;
     showConfirmDelete?: boolean;
     layoutScope?: string;
@@ -253,7 +251,7 @@ function MemberItem({
                     </span>
                 </div>
 
-                {group && <MemberStatus group={group} itemId={member.item_id} now={now} active={isActive} activeClassName="p-1" />}
+                {group && <MemberStatus group={group} itemId={member.item_id} active={isActive} activeClassName="p-1" />}
 
                 {onShowProbeHistory && (
                     <button
@@ -331,7 +329,6 @@ interface MemberListProps {
     onShowProbeHistory?: (grantId: number) => void; // 缺省时成员行不渲染"探测历史"按钮。
     activeItemId?: number;
     group?: Group; // group 提供当前模式和成员运行状态。
-    now?: number; // now 是页面共享的当前 Unix 毫秒时间，仅展示运行态时需要。
     /**
      * When true, auto-scroll the list to bottom when a *new visible* member appears
      * (i.e. a new member id is added). Useful in "editor" flows. Defaults to true.
@@ -366,7 +363,6 @@ export function MemberList({
     onShowProbeHistory,
     activeItemId,
     group,
-    now = 0,
     autoScrollOnAdd = true,
     onDragStart,
     onDrop,
@@ -506,7 +502,6 @@ export function MemberList({
                                     onShowProbeHistory={onShowProbeHistory}
                                     isActive={member.item_id === activeItemId}
                                     group={group}
-                                    now={now}
                                     isRemoving={false}
                                     showConfirmDelete={showConfirmDelete}
                                     layoutScope={layoutScope}
@@ -542,7 +537,6 @@ export function MemberList({
                                                 onShowProbeHistory={onShowProbeHistory}
                                                 isActive={member.item_id === activeItemId}
                                                 group={group}
-                                                now={now}
                                                 isRemoving={removingIds.has(member.id)}
                                                 showConfirmDelete={showConfirmDelete}
                                                 layoutScope={layoutScope}
@@ -585,7 +579,6 @@ export function MemberList({
                                     onShowProbeHistory={onShowProbeHistory}
                                     isActive={member.item_id === activeItemId}
                                     group={group}
-                                    now={now}
                                     isRemoving={false}
                                     showConfirmDelete={showConfirmDelete}
                                     layoutScope={layoutScope}
@@ -619,7 +612,6 @@ export function MemberList({
                                         onShowProbeHistory={onShowProbeHistory}
                                         isActive={member.item_id === activeItemId}
                                         group={group}
-                                        now={now}
                                         isRemoving={false}
                                         showConfirmDelete={showConfirmDelete}
                                         layoutScope={layoutScope}
