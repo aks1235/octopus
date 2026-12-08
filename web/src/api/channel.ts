@@ -84,7 +84,7 @@ export type ChannelDetail = {
 
     // 订阅套餐额度采集。套餐真实余量只在云厂商控制面上，推理 key 查不到，需另配账号级 AK/SK 签名请求。
     // plan_quota_vendor 留空表示该渠道不采集额度。
-    plan_quota_vendor: string; // 采集厂商；目前只支持 volcengine。
+    plan_quota_vendor: string; // 采集厂商：volcengine / opencode / deepseek。
     plan_quota_kind: string; // 套餐类型：agent_plan / coding_plan。
     plan_quota_access_key_id: string;
     plan_quota_secret_access_key: string; // 只提交不回传：读取时恒为空串。
@@ -263,6 +263,15 @@ export function useChannelKeyStats(id?: number) {
     });
 }
 
+// PlanQuotaBalance 是一种货币的账户余额（目前只有 DeepSeek 官方账户）。
+// 金额是上游返回的字符串：余额不参与运算，转成数字只会引入精度误差。
+export type PlanQuotaBalance = {
+    currency: string;
+    total: string;
+    granted: string;
+    topped_up: string;
+};
+
 // PlanQuotaWindow 是套餐的一个计量窗口。key 决定界面文案，数值单位随厂商（火山为 AFP）。
 export type PlanQuotaWindow = {
     key: string; // 5h / week / month。
@@ -286,6 +295,11 @@ export type ChannelPlanQuota = {
     synced_at: number; // 最近一次采集成功的时刻；采集失败时保留旧值。
     error: string; // 最近一次采集的失败原因；成功时为空。
     windows: PlanQuotaWindow[];
+    // balances 是按量账户的余额明细，与 windows 互斥：
+    // 订阅套餐给窗口（火山 / OpenCode），余额账户给金额（DeepSeek）。
+    balances: PlanQuotaBalance[];
+    // account_available 是余额账户当前能否调用 API，只在 balances 非空时有意义。
+    account_available: boolean;
 };
 
 // 后端对"从未采集过"回空对象、对"采集失败且无历史"回 null 窗口，统一收敛成 null 与空数组，
@@ -293,7 +307,12 @@ export type ChannelPlanQuota = {
 function normalizePlanQuota(row: ChannelPlanQuota | Record<string, never> | null): ChannelPlanQuota | null {
     if (!row || !('channel_id' in row)) return null;
     const quota = row as ChannelPlanQuota;
-    return { ...quota, windows: Array.isArray(quota.windows) ? quota.windows : [] };
+    return {
+        ...quota,
+        windows: Array.isArray(quota.windows) ? quota.windows : [],
+        balances: Array.isArray(quota.balances) ? quota.balances : [],
+        account_available: quota.account_available === true,
+    };
 }
 
 /**
@@ -387,6 +406,8 @@ export function usePlanQuotaList() {
             return (rows ?? []).map((row) => ({
                 ...row,
                 windows: Array.isArray(row.windows) ? row.windows : [],
+                balances: Array.isArray(row.balances) ? row.balances : [],
+                account_available: row.account_available === true,
             }));
         },
         refetchInterval: 60_000,
@@ -396,11 +417,13 @@ export function usePlanQuotaList() {
 // ChannelBalance 是 DeepSeek 官方账户余额的一次实时快照, 不入库也不定时。
 export type ChannelBalance = {
     available: boolean; // 账户当前能否调用 API。
+    // 字段名与后端 balance.Entry 的 JSON tag 一致(照抄上游 /user/balance 的命名),
+    // 这里不改写成长名: 少一层映射, 少一处会写错的地方。
     entries: {
         currency: string;
-        total: string;
-        granted: string;
-        topped_up: string;
+        total_balance: string;
+        granted_balance: string;
+        topped_up_balance: string;
     }[];
 };
 

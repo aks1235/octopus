@@ -39,12 +39,6 @@ const (
 	// probeFirstRoundDelay 从关闭切到开启后的首次扫描等待: 不在保存设置的瞬间就开打。
 	probeFirstRoundDelay = time.Minute
 
-	// 官方渠道(按量计费或消耗免费试用额度)每天只在夜间窗口里探一次。
-	// 窗口内随机落点, 所以官方成员也不会在同一分钟一起开打。
-	officialProbeDefaultHour = 3
-	officialProbeWindow      = 3 * time.Hour
-	officialProbeMinGap      = 18 * time.Hour
-
 	// 手动"全量探测一次"仍按分组并发跑, 参数沿用原来的轮次口径。
 	probeRoundTimeout     = 10 * time.Minute
 	probeGroupConcurrency = 3
@@ -159,20 +153,15 @@ func randomProbeInterval() time.Duration {
 }
 
 // probeDueAt 返回该成员的下次到期时刻; 没见过(新建成员、编辑分组后新增)就现算一个并落库。
-func probeDueAt(itemID int, now int64, official bool) int64 {
+func probeDueAt(itemID int, now int64) int64 {
 	probeScheduleMu.RLock()
 	next, ok := probeSchedule[itemID]
 	probeScheduleMu.RUnlock()
 	if ok {
 		return next
 	}
-	if official {
-		// 官方成员从第一次起就落在夜间窗口: 否则首次排期可能把它排到白天, 白花额度。
-		next = nextOfficialProbeAt(time.Unix(now, 0))
-	} else {
-		// 按主键取模铺开: 顺序稳定, 重启后同一成员仍是同一时刻, 分布也均匀。
-		next = now + int64(itemID)%probeScheduleSpreadSeconds
-	}
+	// 按主键取模铺开: 顺序稳定, 重启后同一成员仍是同一时刻, 分布也均匀。
+	next = now + int64(itemID)%probeScheduleSpreadSeconds
 	setProbeNextAt(itemID, next)
 	return next
 }
@@ -189,10 +178,9 @@ func setProbeNextAt(itemID int, next int64) {
 
 // probeCandidate 是本次扫描要探的一个成员。
 type probeCandidate struct {
-	group    model.Group
-	item     model.GroupItem
-	official bool
-	dueAt    int64
+	group model.Group
+	item  model.GroupItem
+	dueAt int64
 }
 
 // runProbeScheduleTick 扫一次到期成员并派发; 派不出去的留在队列里等下一 tick。
@@ -228,18 +216,31 @@ func runProbeScheduleTick() {
 	}
 }
 
+// autoProbeSkip 判断该成员是否跳过定时探测。
+//
+// 两类都跳过:
+//   - 不可用(渠道或凭据被禁用): 探了只会得到 unavailable, 白占并发;
+//   - 官方渠道: 每次探测都消耗真实额度, 而它的失败多是额度耗尽/欠费/key 失效这类确定性原因,
+//     探了不会自愈。它的判死结论 36 小时后自然过期回池, 要立刻恢复就人工「全量探测一次」。
+//
+// 渠道查不到时按非官方处理, 交给探测自己报错: 渠道刚被删的场景由缓存层兜底。
+func autoProbeSkip(item model.GroupItem, channel model.Channel, channelErr error) bool {
+	if !item.Available {
+		return true
+	}
+	return channelErr == nil && channel.Official
+}
+
 // collectProbeCandidates 扫出已到期的成员, 同时给出待测总数与最近一个未到期的时刻。
-// 顺带跳过不可用成员(渠道或凭据被禁用): 探了也只会得到 unavailable, 白占并发。
+// 不可用成员与官方渠道由 autoProbeSkip 排除, 它们既不进 due 也不算 nextDue。
 func collectProbeCandidates(now int64) (due []probeCandidate, pending int, nextDue int64) {
 	for _, group := range op.GroupList() {
 		for _, item := range group.Items {
-			if !item.Available {
+			channel, err := op.ChannelGet(item.ChannelID)
+			if autoProbeSkip(item, channel, err) {
 				continue
 			}
-			// 渠道信息先取: 官方成员的首个到期时刻要直接排进夜间窗口。
-			channel, err := op.ChannelGet(item.ChannelID)
-			official := err == nil && channel.Official
-			dueAt := probeDueAt(item.ID, now, official)
+			dueAt := probeDueAt(item.ID, now)
 			if dueAt > now {
 				if nextDue == 0 || dueAt < nextDue {
 					nextDue = dueAt
@@ -247,10 +248,9 @@ func collectProbeCandidates(now int64) (due []probeCandidate, pending int, nextD
 				continue
 			}
 			due = append(due, probeCandidate{
-				group:    group,
-				item:     item,
-				official: official,
-				dueAt:    dueAt,
+				group: group,
+				item:  item,
+				dueAt: dueAt,
 			})
 		}
 	}
@@ -296,7 +296,7 @@ func probeOneItem(candidate probeCandidate) {
 	if err := op.GroupProbeApply(candidate.group.ID, []model.GroupMemberTestResult{result}, model.ProbeSourceScheduled); err != nil {
 		log.Errorf("group %d item %d probe apply failed: %v", candidate.group.ID, candidate.item.ID, err)
 	}
-	setProbeNextAt(candidate.item.ID, nextProbeAt(time.Now(), candidate.official))
+	setProbeNextAt(candidate.item.ID, nextProbeAt(time.Now()))
 
 	probeStatusUpdate(func(status *ProbeStatus) {
 		status.LastFinishedAt = time.Now().Unix()
@@ -308,32 +308,9 @@ func probeOneItem(candidate probeCandidate) {
 	})
 }
 
-// nextProbeAt 按渠道类型排下一次: 官方渠道落到下一个夜间窗口, 其余按 6-12 小时随机。
-func nextProbeAt(now time.Time, official bool) int64 {
-	if official {
-		return nextOfficialProbeAt(now)
-	}
+// nextProbeAt 排下一次探测: 6-12 小时随机, 让成员的到期时刻彼此错开。
+func nextProbeAt(now time.Time) int64 {
 	return now.Add(randomProbeInterval()).Unix()
-}
-
-// nextOfficialProbeAt 把官方成员排到下一个夜间窗口内的随机时刻。
-// 至少隔 officialProbeMinGap 才允许进窗口: 手动探测或重启不会让它在同一天被连探两次。
-func nextOfficialProbeAt(now time.Time) int64 {
-	hour := officialProbeHour()
-	windowStart := time.Date(now.Year(), now.Month(), now.Day(), hour, 0, 0, 0, now.Location())
-	for !windowStart.After(now.Add(officialProbeMinGap)) {
-		windowStart = windowStart.AddDate(0, 0, 1)
-	}
-	return windowStart.Add(time.Duration(rand.Int64N(int64(officialProbeWindow)))).Unix()
-}
-
-// officialProbeHour 读设置项, 非法值回落到默认小时(校验在设置写入侧, 这里只兜底读库异常)。
-func officialProbeHour() int {
-	hour, err := op.SettingGetInt(model.SettingKeyOfficialProbeHour)
-	if err != nil || hour < 0 || hour > 23 {
-		return officialProbeDefaultHour
-	}
-	return hour
 }
 
 // RunGroupProbeRound 立即把全部分组成员各探一遍(阻塞), 返回处理的分组数。
@@ -412,11 +389,6 @@ func runGroupProbeRoundBody() int {
 				probeManualGroupFinished()
 				return
 			}
-			officialByItem := make(map[int]bool, len(group.Items))
-			for _, item := range group.Items {
-				channel, err := op.ChannelGet(item.ChannelID)
-				officialByItem[item.ID] = err == nil && channel.Official
-			}
 
 			ctx, cancel := context.WithTimeout(context.Background(), probeRoundTimeout)
 			ctx = relay.WithProbeClientName(ctx)
@@ -429,9 +401,13 @@ func runGroupProbeRoundBody() int {
 				log.Errorf("group %d probe apply failed: %v", group.ID, err)
 			}
 			// 人工轮也要排下一次: 否则调度器会立刻把这些成员当成到期, 刚测完又测一遍。
+			// 官方成员不排: 它们不参与定时探测, 这次人工结论就是最终结论, 直到下次人工。
 			now := time.Now()
-			for itemID, official := range officialByItem {
-				setProbeNextAt(itemID, nextProbeAt(now, official))
+			for _, item := range group.Items {
+				if channel, err := op.ChannelGet(item.ChannelID); err == nil && channel.Official {
+					continue
+				}
+				setProbeNextAt(item.ID, nextProbeAt(now))
 			}
 			handled.Add(1)
 			probeManualGroupFinished()

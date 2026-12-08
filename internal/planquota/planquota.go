@@ -29,10 +29,16 @@ const VendorVolcengine = "volcengine"
 // 它不需要另填凭证: 额度接口与推理共用渠道里的第一条启用 key, 因此选它之后 AK/SK 两组留空即可。
 const VendorOpencode = "opencode"
 
+// VendorDeepseek 是 DeepSeek 官方账户的余额。
+// 这里采的不是订阅套餐, 而是账户余额: 按量计费没有窗口, 只有一个金额。
+// 与 OpenCode 一样不需要另填凭证, 直接用渠道里的推理 key。
+const VendorDeepseek = "deepseek"
+
 // providers 是已支持的厂商实现。新增一家只需在此登记, 渠道配置改厂商标识即可生效。
 var providers = map[string]quota.Provider{
 	VendorVolcengine: quota.VolcengineProvider{},
 	VendorOpencode:   quota.OpencodeProvider{},
+	VendorDeepseek:   quota.DeepSeekProvider{},
 }
 
 // refreshLocks 让同一渠道的采集串行: 定时任务与手动刷新可能同时打到同一渠道,
@@ -77,6 +83,10 @@ func List() ([]Item, error) {
 		if err != nil {
 			continue
 		}
+		// 关掉采集的渠道不返回: 采集行还在库里, 但它已不再更新, 首页继续展示只会误导。
+		if channel.PlanQuotaVendor == "" {
+			continue
+		}
 		items = append(items, Item{
 			ChannelPlanQuota: row,
 			ChannelName:      channel.Name,
@@ -114,12 +124,13 @@ func Refresh(ctx context.Context, channel model.Channel) error {
 		SecretAccessKey: channel.PlanQuotaSecretAccessKey,
 		Kind:            planKind(channel.PlanQuotaKind),
 	}
-	// OpenCode 的额度接口与推理共用一把 key, 不需要用户再填一遍: 直接取渠道里第一条启用的凭据。
-	// 多条凭据时只查第一条 —— 上游的额度是套餐级共享窗口, 各 key 的额度不相加, 逐条查没有意义。
-	if channel.PlanQuotaVendor == VendorOpencode {
+	// OpenCode 与 DeepSeek 的额度/余额接口都认推理 key, 不需要用户再填一遍:
+	// 直接取渠道里第一条启用的凭据。多条凭据时只查第一条 —— 上游的额度与余额都是账户级共享,
+	// 各 key 查到的不是相加关系, 逐条查没有意义。
+	if channel.PlanQuotaVendor == VendorOpencode || channel.PlanQuotaVendor == VendorDeepseek {
 		key, ok := op.ChannelKeyFirst(channel.ID)
 		if !ok {
-			return saveFailure(channel, fmt.Errorf("opencode plan quota: channel has no enabled key"))
+			return saveFailure(channel, fmt.Errorf("%s plan quota: channel has no enabled key", channel.PlanQuotaVendor))
 		}
 		cred.APIKey = key.Key
 	}
@@ -171,20 +182,33 @@ func saveSuccess(channel model.Channel, snapshot *quota.Snapshot) error {
 		})
 	}
 
+	balances := make([]model.PlanQuotaBalance, 0, len(snapshot.Balances))
+	for _, balance := range snapshot.Balances {
+		balances = append(balances, model.PlanQuotaBalance{
+			Currency: balance.Currency,
+			Total:    balance.Total,
+			Granted:  balance.Granted,
+			ToppedUp: balance.ToppedUp,
+		})
+	}
+
 	row := model.ChannelPlanQuota{
-		ChannelID: channel.ID,
-		Vendor:    channel.PlanQuotaVendor,
-		Kind:      channel.PlanQuotaKind,
-		PlanName:  snapshot.PlanName,
-		FetchedAt: now,
-		SyncedAt:  now,
-		Error:     "",
-		Windows:   windows,
+		ChannelID:        channel.ID,
+		Vendor:           channel.PlanQuotaVendor,
+		Kind:             channel.PlanQuotaKind,
+		PlanName:         snapshot.PlanName,
+		FetchedAt:        now,
+		SyncedAt:         now,
+		Error:            "",
+		Windows:          windows,
+		Balances:         balances,
+		AccountAvailable: snapshot.AccountAvailable,
 	}
 	return db.GetDB().Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "channel_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"vendor", "kind", "plan_name", "fetched_at", "synced_at", "error", "windows",
+			"balances", "account_available",
 		}),
 	}).Create(&row).Error
 }

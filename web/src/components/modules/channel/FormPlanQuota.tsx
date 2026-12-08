@@ -12,6 +12,7 @@ const selectClassName = 'h-9 w-full rounded-xl border border-border bg-backgroun
  * 两种厂商的凭证形态不同, 表单因此分叉:
  * - 火山方舟: 用量在云控制面上, 只认账号级 AK/SK, 渠道里那把推理 key 调过去会被上游拒绝;
  * - OpenCode Go: 额度接口与推理共用同一把 key, 后端直接取渠道的第一条启用凭据, 无需再填。
+ * - DeepSeek: 采的是账户余额(按量计费没有订阅窗口), 同样用渠道里的推理 key, 无需再填。
  * 留空厂商即整组关闭, 不采集也不占面板。
  */
 export function FormPlanQuota({ state, setState, idPrefix }: {
@@ -20,8 +21,13 @@ export function FormPlanQuota({ state, setState, idPrefix }: {
     idPrefix: string;
 }) {
     const t = useTranslations('channel.form.planQuota');
-    // OpenCode 不需要套餐类型: 上游只返回三个共享窗口, 没有 Agent/Coding 之分。
+    // 只有火山需要套餐类型与账号级 AK/SK: 其余两家都只认渠道里的推理 key。
     const needsCredentials = state.plan_quota_vendor === 'volcengine';
+    const vendorHint = state.plan_quota_vendor === 'opencode'
+        ? t('opencodeHint')
+        : state.plan_quota_vendor === 'deepseek'
+            ? t('deepseekHint')
+            : t('vendorHint');
 
     return (
         <div className="space-y-4 pt-2">
@@ -41,9 +47,10 @@ export function FormPlanQuota({ state, setState, idPrefix }: {
                     <option value="">{t('vendorNone')}</option>
                     <option value="volcengine">{t('vendorVolcengine')}</option>
                     <option value="opencode">{t('vendorOpencode')}</option>
+                    <option value="deepseek">{t('vendorDeepseek')}</option>
                 </select>
                 <p className="text-xs text-muted-foreground">
-                    {state.plan_quota_vendor === 'opencode' ? t('opencodeHint') : t('vendorHint')}
+                    {vendorHint}
                 </p>
             </div>
 

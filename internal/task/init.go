@@ -117,8 +117,9 @@ func Init() {
 		}
 	})
 
-	// 注册套餐额度采集任务: 订阅制套餐的真实余量只在云厂商控制面上, 推理 key 查不到, 只能定时去问。
-	// 启动即跑一轮, 让刚配好 AK/SK 的渠道马上有数, 不必等一个周期。
+	// 注册套餐额度采集任务: 订阅套餐的余量与按量账户的余额都在上游, 只能定时去问。
+	// 火山要走账号级 AK/SK; OpenCode 与 DeepSeek 用渠道里的推理 key 即可。
+	// 启动即跑一轮, 让刚配好的渠道马上有数, 不必等一个周期。
 	Register(TaskPlanQuotaSync, planQuotaSyncInterval, true, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()

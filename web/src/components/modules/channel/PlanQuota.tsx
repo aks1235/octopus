@@ -111,10 +111,12 @@ export function PlanQuota({ channelId }: { channelId: number }) {
     if (!quota) return null;
 
     const windows = [...quota.windows].sort((left, right) => windowIndex(left.key) - windowIndex(right.key));
+    const balances = quota.balances;
     const hasWindows = windows.length > 0;
+    const hasBalances = balances.length > 0;
     // 未配置额度采集的渠道拿到的是空对象, 归一后为 null, 上面已返回。
-    // 走到这里只可能是三种状态: 有窗口、采集失败、或配了但一次都没采到。
-    const stale = hasWindows && quota.error !== '';
+    // 走到这里只可能是四种状态: 有窗口、有余额、采集失败、或配了但一次都没采到。
+    const stale = (hasWindows || hasBalances) && quota.error !== '';
 
     return (
         <section className="mb-3 flex flex-col gap-1.5 rounded-2xl border bg-card px-3 py-2.5">
@@ -123,6 +125,12 @@ export function PlanQuota({ channelId }: { channelId: number }) {
                 {quota.plan_name && (
                     <span className="text-[10px] capitalize tracking-wide text-muted-foreground/70">
                         {quota.plan_name}
+                    </span>
+                )}
+                {/* 余额账户才有"账户能不能用"这个状态: 套餐窗口用百分比表达余量, 不需要再加一个徽标。 */}
+                {hasBalances && (
+                    <span className={`text-[10px] font-medium ${quota.account_available ? 'text-primary' : 'text-destructive'}`}>
+                        {quota.account_available ? t('accountAvailable') : t('accountInsufficient')}
                     </span>
                 )}
                 <div className="flex-1" />
@@ -147,6 +155,22 @@ export function PlanQuota({ channelId }: { channelId: number }) {
                         <WindowRow key={window.key} window={window} now={now} />
                     ))}
                 </div>
+            ) : hasBalances ? (
+                // 余额没有窗口、没有重置: 只给币种、金额与"赠送/充值"的构成。
+                // 金额直接显示上游字符串, 不做四舍五入 —— 少一位小数会让人以为钱变了。
+                <div className="flex flex-col gap-1.5">
+                    {balances.map((entry) => (
+                        <div key={entry.currency} className="flex items-baseline gap-2">
+                            <span className="w-9 shrink-0 text-[11px] text-muted-foreground">{entry.currency}</span>
+                            <span className={`text-sm font-semibold tabular-nums ${quota.account_available ? 'text-card-foreground' : 'text-destructive'}`}>
+                                {entry.total}
+                            </span>
+                            <span className="text-[11px] tabular-nums text-muted-foreground/60">
+                                {t('balanceDetail', { granted: entry.granted, toppedUp: entry.topped_up })}
+                            </span>
+                        </div>
+                    ))}
+                </div>
             ) : quota.error ? (
                 // 错误原文往往很长(带 IAM 的 Action 名), 折三行后截断, 全文放 title 里供排查。
                 <p className="line-clamp-3 break-all text-xs leading-relaxed text-destructive" title={quota.error}>
@@ -158,7 +182,9 @@ export function PlanQuota({ channelId }: { channelId: number }) {
 
             {stale && <p className="text-[11px] text-amber-600 dark:text-amber-500">{t('stale')}</p>}
 
-            <p className="text-[11px] leading-relaxed text-muted-foreground/60">{t('footnote')}</p>
+            <p className="text-[11px] leading-relaxed text-muted-foreground/60">
+                {hasBalances || quota.vendor === 'deepseek' ? t('balanceFootnote') : t('footnote')}
+            </p>
         </section>
     );
 }

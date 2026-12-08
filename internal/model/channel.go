@@ -53,7 +53,7 @@ type ChannelConfig struct {
 	Official bool `json:"official" gorm:"default:false"`
 	// 套餐额度采集配置。订阅制套餐(Coding Plan / Token Plan 一类)的真实余量只在云厂商控制面上,
 	// 推理 key 调不通, 必须用账号级 AK/SK 签名另发一路请求; 留空则本渠道不采集额度。
-	PlanQuotaVendor          string `json:"plan_quota_vendor" gorm:"default:''"`                                                // 采集厂商: volcengine / opencode。
+	PlanQuotaVendor          string `json:"plan_quota_vendor" gorm:"default:''"`                                                // 采集厂商: volcengine / opencode / deepseek。
 	PlanQuotaKind            string `json:"plan_quota_kind" gorm:"default:''"`                                                  // 套餐类型: agent_plan / coding_plan。
 	PlanQuotaAccessKeyID     string `json:"plan_quota_access_key_id" gorm:"column:plan_quota_access_key_id;default:''"`         // 云账号 AccessKey ID。
 	PlanQuotaSecretAccessKey string `json:"plan_quota_secret_access_key" gorm:"column:plan_quota_secret_access_key;default:''"` // 云账号 SecretAccessKey; 读取不回传。
@@ -189,7 +189,8 @@ type ChannelStats struct {
 	ChannelID   int    `json:"channel_id"`   // 渠道主键。
 	ChannelName string `json:"channel_name"` // 渠道名称。
 	Enabled     bool   `json:"enabled"`      // 渠道是否可用, 供列表页的开关与过滤使用。
-	// Official 表示这是官方直连或云厂商托管的渠道: 每次探测都消耗真实额度, 定时探测只在夜间跑一次。
+	// Official 表示这是官方直连或云厂商托管的渠道: 每次探测都消耗真实额度, 因而不参与定时探测,
+	// 只由人工「全量探测一次」覆盖; 判死结论 36 小时后过期回池。
 	// 列表页据此打"官方"标记, 让人一眼分清哪些渠道挂了要修、哪些只是公益站抽风。
 	Official     bool                `json:"official"`
 	Models       []ChannelModelStats `json:"models"` // 该渠道各模型的独立统计, 恒为数组; 长度即渠道的模型个数。

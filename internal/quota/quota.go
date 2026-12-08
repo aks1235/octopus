@@ -34,9 +34,26 @@ type Window struct {
 }
 
 // Snapshot 是一次采集的完整结果。
+//
+// 两种形态互斥: 订阅套餐给窗口(火山/OpenCode), 按量账户给余额(DeepSeek)。
+// 余额没有重置周期、也没有总量, 硬塞进 Window 会把百分比与金额混成一套口径。
 type Snapshot struct {
 	PlanName string   `json:"plan_name"` // 套餐档位, 如 Medium; 厂商不返回时为空。
-	Windows  []Window `json:"windows"`
+	Windows  []Window `json:"windows"`   // 套餐窗口; 余额账户为空。
+
+	// Balances 是按币种列的账户余额(目前只有 DeepSeek); 空表示该厂商不提供余额。
+	Balances []Balance `json:"balances"`
+	// AccountAvailable 是账户当前能否调用 API; 只在 Balances 非空时有意义。
+	AccountAvailable bool `json:"account_available"`
+}
+
+// Balance 是一种货币的账户余额。
+// 金额保留上游返回的字符串: 余额不参与运算, 转成浮点只会引入精度误差与科学计数法。
+type Balance struct {
+	Currency string `json:"currency"`
+	Total    string `json:"total"`
+	Granted  string `json:"granted"`
+	ToppedUp string `json:"topped_up"`
 }
 
 // Credential 是采集套餐额度所需的凭证。

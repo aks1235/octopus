@@ -149,6 +149,7 @@ function QuotaCard({ item, now }: { item: PlanQuotaListItem; now: number }) {
     };
 
     const hasWindows = item.windows.length > 0;
+    const hasBalances = item.balances.length > 0;
     const lowest = lowestRemaining(item);
     // 徽章只在真该处理时出现: 常态挂一个"正常"标签会把整块压成状态噪音。
     const badge = lowest >= 0 && lowest <= 10
@@ -183,6 +184,17 @@ function QuotaCard({ item, now }: { item: PlanQuotaListItem; now: number }) {
                 <div className="mt-2 grid gap-x-6 gap-y-2.5 @lg/home:grid-cols-3">
                     {sortWindows(item.windows).map((window) => (
                         <WindowMeter key={window.key} window={window} label={labels[window.key] ?? window.key} now={now} />
+                    ))}
+                </div>
+            ) : hasBalances ? (
+                // 余额账户没有窗口进度条: 只报当前剩多少, 与渠道详情同一口径。
+                <div className="mt-2 flex flex-col gap-1">
+                    {item.balances.map((entry) => (
+                        <div key={entry.currency} className="flex items-baseline gap-2 leading-none">
+                            <span className="text-[11px] text-muted-foreground">{t('balanceLabel')}</span>
+                            <span className="text-[13px] font-semibold tabular-nums text-card-foreground">{entry.total}</span>
+                            <span className="text-[11px] text-muted-foreground/60">{entry.currency}</span>
+                        </div>
                     ))}
                 </div>
             ) : (

@@ -1,5 +1,5 @@
 import { useTranslations } from 'use-intl';
-import { useChannelBalance } from '@/api/channel';
+import { useChannelBalance, useChannelPlanQuota } from '@/api/channel';
 
 /**
  * Balance 展示 DeepSeek 官方渠道的账户余额。
@@ -9,10 +9,20 @@ import { useChannelBalance } from '@/api/channel';
  *
  * 余额是账户级的: 同一个 DeepSeek 账号配几把 key 查到的都是同一份钱, 界面明确写出这一点,
  * 免得有人把它当成"这把 key 的余额"。
+ *
+ * 余额也可以并入套餐卡片(渠道的套餐额度厂商选 DeepSeek): 那时这块不再渲染,
+ * 同一份数字在同一抽屉里出现两次, 只会让人怀疑两块口径不同。
  */
 export function Balance({ channelId }: { channelId: number }) {
     const t = useTranslations('channel.balance');
     const { data, isError } = useChannelBalance(channelId);
+    const { data: planQuota } = useChannelPlanQuota(channelId);
+
+    // 已并入套餐卡片时让位: 只要该渠道配了余额采集(哪怕这次没采到、卡片里显示的是错误),
+    // 余额就归套餐卡片管, 这里不再重复渲染。两者共用同一个查询键, 不额外发请求。
+    const mergedIntoPlanQuota = (planQuota?.vendor ?? '') === 'deepseek'
+        || (planQuota?.balances.length ?? 0) > 0;
+    if (mergedIntoPlanQuota) return null;
 
     // 非官方渠道拿到 400, 网络异常也什么都不显示: 这块只做"有话就说", 不制造空壳。
     if (isError || !data || data.entries.length === 0) return null;
@@ -32,10 +42,10 @@ export function Balance({ channelId }: { channelId: number }) {
                 <div key={entry.currency} className="flex items-baseline gap-2">
                     <span className="w-8 shrink-0 text-[11px] text-muted-foreground">{entry.currency}</span>
                     <span className={`text-sm font-semibold tabular-nums ${data.available ? 'text-card-foreground' : 'text-destructive'}`}>
-                        {entry.total}
+                        {entry.total_balance}
                     </span>
                     <span className="text-[11px] tabular-nums text-muted-foreground/60">
-                        {t('detail', { granted: entry.granted, toppedUp: entry.topped_up })}
+                        {t('detail', { granted: entry.granted_balance, toppedUp: entry.topped_up_balance })}
                     </span>
                 </div>
             ))}

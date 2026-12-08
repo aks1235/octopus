@@ -131,6 +131,18 @@ func getChannelPlanQuota(c *gin.Context) {
 		resp.Error(c, http.StatusBadRequest, resp.ErrInvalidParam)
 		return
 	}
+	channel, channelErr := op.ChannelGet(id)
+	if channelErr != nil {
+		resp.Error(c, http.StatusNotFound, channelErr.Error())
+		return
+	}
+	if channel.PlanQuotaVendor == "" {
+		// 关掉采集的渠道一律回空对象, 哪怕库里还留着上一次的采集行:
+		// 旧数字继续挂着会让人以为仍在采集, 而它已经不会再更新了。
+		resp.Success(c, struct{}{})
+		return
+	}
+
 	row, err := planquota.Get(id)
 	if err != nil {
 		resp.Error(c, http.StatusInternalServerError, err.Error())
@@ -140,16 +152,11 @@ func getChannelPlanQuota(c *gin.Context) {
 		// 渠道配了额度采集但一次都还没采到: 回一条空壳而不是空对象。
 		// 界面据此渲染"尚未采集"与刷新入口 —— 若也回空对象, 整块面板不渲染,
 		// 连触发采集的按钮都无处可点, 只能干等定时任务。
-		channel, channelErr := op.ChannelGet(id)
-		if channelErr == nil && channel.PlanQuotaVendor != "" {
-			resp.Success(c, model.ChannelPlanQuota{
-				ChannelID: id,
-				Vendor:    channel.PlanQuotaVendor,
-				Kind:      channel.PlanQuotaKind,
-			})
-			return
-		}
-		resp.Success(c, struct{}{})
+		resp.Success(c, model.ChannelPlanQuota{
+			ChannelID: id,
+			Vendor:    channel.PlanQuotaVendor,
+			Kind:      channel.PlanQuotaKind,
+		})
 		return
 	}
 	resp.Success(c, row)

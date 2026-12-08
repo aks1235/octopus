@@ -16,6 +16,20 @@ type ChannelPlanQuota struct {
 	SyncedAt int64             `json:"synced_at"`
 	Error    string            `json:"error"` // 最近一次采集的失败原因; 成功时清空。
 	Windows  []PlanQuotaWindow `json:"windows" gorm:"serializer:json"`
+	// Balances 是账户余额明细(目前只有 DeepSeek 官方账户)。
+	// 与 Windows 互斥: 订阅套餐给窗口, 按量账户给金额; 余额没有重置周期, 也没有"总量"。
+	Balances []PlanQuotaBalance `json:"balances" gorm:"serializer:json"`
+	// AccountAvailable 是余额账户当前能否调用 API; 只在 Balances 非空时有意义。
+	AccountAvailable bool `json:"account_available"`
+}
+
+// PlanQuotaBalance 是一种货币的账户余额, 字段含义与 quota.Balance 一致。
+// 金额用字符串存: 余额不参与运算, 转浮点只会引入精度误差。
+type PlanQuotaBalance struct {
+	Currency string `json:"currency"`
+	Total    string `json:"total"`
+	Granted  string `json:"granted"`
+	ToppedUp string `json:"topped_up"`
 }
 
 // PlanQuotaWindow 是一个计量窗口的采集结果, 字段含义与 quota.Window 一致。

@@ -26,7 +26,6 @@ export function SettingSystem() {
     const [modelFilter, setModelFilter] = useState('');
     const [groupProbeEnabled, setGroupProbeEnabled] = useState(false);
     const [grantProbeKeepDays, setGrantProbeKeepDays] = useState('90');
-    const [officialProbeHour, setOfficialProbeHour] = useState('3');
     const [probeRunning, setProbeRunning] = useState(false);
     const [probeStatus, setProbeStatus] = useState<GroupProbeStatus | null>(null);
 
@@ -38,7 +37,6 @@ export function SettingSystem() {
     const initialModelFilter = useRef('');
     const initialGroupProbeEnabled = useRef(false);
     const initialGrantProbeKeepDays = useRef('');
-    const initialOfficialProbeHour = useRef('');
 
     useEffect(() => {
         if (settings) {
@@ -77,11 +75,6 @@ export function SettingSystem() {
                 queueMicrotask(() => setGroupProbeEnabled(groupProbe.value === 'true'));
                 initialGroupProbeEnabled.current = groupProbe.value === 'true';
             }
-            const officialHour = settings.find(s => s.key === SettingKey.OfficialProbeHour);
-            if (officialHour) {
-                queueMicrotask(() => setOfficialProbeHour(officialHour.value));
-                initialOfficialProbeHour.current = officialHour.value;
-            }
         }
     }, [settings]);
 
@@ -105,8 +98,6 @@ export function SettingSystem() {
                     initialModelFilter.current = value;
                 } else if (key === SettingKey.GroupProbeEnabled) {
                     initialGroupProbeEnabled.current = value === 'true';
-                } else if (key === SettingKey.OfficialProbeHour) {
-                    initialOfficialProbeHour.current = value;
                 }
             }
         });
@@ -374,32 +365,6 @@ export function SettingSystem() {
                     onChange={(e) => setGrantProbeKeepDays(e.target.value)}
                     onBlur={() => handleSave(SettingKey.GrantProbeKeepDays, grantProbeKeepDays, initialGrantProbeKeepDays.current)}
                     placeholder={t('grantProbeKeepDays.placeholder')}
-                    className="w-48 rounded-xl"
-                />
-            </div>
-
-            {/* 官方渠道探测时段: 官方渠道只在每天这个小时被探一次, 其余时间不进任何轮次 */}
-            <div className="flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                    <Clock className="h-5 w-5 text-muted-foreground" />
-                    <span className="text-sm font-medium">{t('officialProbeHour.label')}</span>
-                    <Tooltip>
-                        <TooltipTrigger asChild>
-                            <HelpCircle className="size-4 text-muted-foreground cursor-help" />
-                        </TooltipTrigger>
-                        <TooltipContent side="top" sideOffset={10} align="center" className="max-w-72">
-                            {t('officialProbeHour.hint')}
-                        </TooltipContent>
-                    </Tooltip>
-                </div>
-                <Input
-                    type="number"
-                    min={0}
-                    max={23}
-                    value={officialProbeHour}
-                    onChange={(e) => setOfficialProbeHour(e.target.value)}
-                    onBlur={() => handleSave(SettingKey.OfficialProbeHour, officialProbeHour, initialOfficialProbeHour.current)}
-                    placeholder={t('officialProbeHour.placeholder')}
                     className="w-48 rounded-xl"
                 />
             </div>

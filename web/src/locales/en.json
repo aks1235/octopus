@@ -118,6 +118,7 @@
             "updatedAt": "Updated {time}",
             "refresh": "Refresh",
             "neverCollected": "Not collected yet",
+            "balanceLabel": "Balance",
             "stale": "Refresh failed",
             "window": {
                 "fiveHour": "5-hour",
@@ -236,8 +237,8 @@
         "saved": "Saved",
         "groupProbe": {
             "label": "Scheduled member probe",
-            "hint": "Each member has its own 6-12 hour random due time",
-            "tip": "Every group member has an independent due time. When due, it gets one real \"what is 1+1?\" request; the result feeds member badges and routing skips. Only one probe per channel runs at a time and at most 6 globally, so low-RPM sites are not pushed into 429. Members of channels marked official are probed once a day inside a 3 hour window starting at the configured hour.",
+            "hint": "Each non-official member has its own 6-12 hour random due time",
+            "tip": "Every group member has an independent due time. When due, it gets one real \"what is 1+1?\" request; the result feeds member badges and routing skips. Only one probe per channel runs at a time and at most 6 globally, so low-RPM sites are not pushed into 429. Members of channels marked official are excluded from scheduled probing; only a manual full round covers them.",
             "runNow": "Probe every member now",
             "running": "Submitted...",
             "started": "Probe started; progress updates automatically",
@@ -250,11 +251,6 @@
             "starting": "Probing…",
             "runningNow": "Probing…",
             "idle": "{pending} due, {inflight} probing"
-        },
-        "officialProbeHour": {
-            "label": "Official probe hour",
-            "placeholder": "0-23, default 3",
-            "hint": "Members of channels marked official are probed once a day, inside a 3 hour window starting at this hour (random point inside, so they do not fire together). Each probe spends real quota, hence daily at most; but never skipping them entirely matters too - the failure-rate window only rolls on new samples."
         },
         "grantProbeKeepDays": {
             "label": "Probe history retention (days)",
@@ -795,8 +791,12 @@
             "notCollected": "Not collected yet — hit refresh at the top right",
             "stale": "Refresh failed — showing the last successful data",
             "errorTitle": "Quota query failed",
+            "accountAvailable": "Available",
+            "accountInsufficient": "Insufficient",
+            "balanceDetail": "Granted {granted} · Topped up {toppedUp}",
             "refresh": "Refresh now",
-            "footnote": "Metered in AFP, synced about every 15 minutes. A separate ledger from the token stats below; the two must not be subtracted from each other."
+            "footnote": "Metered in AFP, synced about every 15 minutes. A separate ledger from the token stats below; the two must not be subtracted from each other.",
+            "balanceFootnote": "Account balance is billed per use, synced about every 15 minutes. A separate ledger from the token stats below; the two must not be subtracted from each other."
         },
         "stats": {
             "totalRequests": "Total Requests",
@@ -829,7 +829,9 @@
                 "vendorNone": "Not collected",
                 "vendorVolcengine": "Volcengine Ark",
                 "vendorOpencode": "OpenCode Go",
+                "vendorDeepseek": "DeepSeek account balance",
                 "opencodeHint": "The usage endpoint reuses the first enabled key on this channel — no account-level credentials needed. It only reports the shared 5-hour, weekly and monthly windows.",
+                "deepseekHint": "The balance endpoint reuses the first enabled key on this channel — no account-level credentials needed. DeepSeek bills per use, so there is no reset window; the response only reports how much money is left.",
                 "vendorHint": "Subscription quota lives on the cloud control plane; the inference key cannot read it. An account-level AK/SK pair is required.",
                 "kind": "Plan type",
                 "kindAgentPlan": "Agent Plan",
@@ -876,7 +878,7 @@
             "matchRegex": "Match regex",
             "matchRegexHint": "When fetching models, only models matching this regex are kept (whitelist, e.g. \"this channel serves only these models\"); combined with the global model filter (blacklist, matches are excluded), empty means no filter",
             "official": "Official channel",
-            "officialHint": "Direct vendor or cloud-hosted: every probe spends real quota or free trial credits. When checked, the channel leaves the 6-12 hour rotation and is probed once a day inside a 3 hour window starting at the configured hour (03:00 by default).",
+            "officialHint": "Direct vendor or cloud-hosted: every probe spends real quota or free trial credits. When checked, the channel is excluded from scheduled probing and is only probed by a manual full round; a dead verdict expires after 36 hours and the member rejoins the candidate pool.",
             "healthCheckSkip": "Skip health check",
             "healthCheckSkipHint": "Check for channels without a model-list endpoint (probing /models always fails but forwarding works), e.g. China Telecom; skips auto probing and disabling, and auto-disabled channels are restored on save",
             "paramOverride": "Param override",

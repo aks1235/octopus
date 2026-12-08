@@ -1,11 +1,13 @@
 package task
 
 import (
+	"errors"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/bestruirui/octopus/internal/db"
+	"github.com/bestruirui/octopus/internal/model"
 )
 
 // 公益成员的间隔必须落在 6–12 小时: 短于 6 小时会把探测频率翻倍,
@@ -13,36 +15,10 @@ import (
 func TestNextProbeAt_communityWithinInterval(t *testing.T) {
 	now := time.Now()
 	for i := 0; i < 500; i++ {
-		next := time.Unix(nextProbeAt(now, false), 0)
+		next := time.Unix(nextProbeAt(now), 0)
 		gap := next.Sub(now)
 		if gap < probeIntervalMin || gap >= probeIntervalMax {
 			t.Fatalf("nextProbeAt(gap) = %v, want [%v, %v)", gap, probeIntervalMin, probeIntervalMax)
-		}
-	}
-}
-
-// 官方成员必须落在夜间窗口内, 且至少隔 18 小时:
-// 窗口保证"只在夜里探", 最小间隔保证手动探测或重启不会让它在同一天被连探两次。
-func TestNextOfficialProbeAt_landsInWindow(t *testing.T) {
-	if err := db.InitDB("sqlite", filepath.Join(t.TempDir(), "probe-official-window.db"), false); err != nil {
-		t.Fatalf("InitDB() error = %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
-	hour := officialProbeHour()
-	now := time.Now()
-	for i := 0; i < 200; i++ {
-		next := time.Unix(nextProbeAt(now, true), 0)
-		if gap := next.Sub(now); gap < officialProbeMinGap {
-			t.Fatalf("官方成员间隔 = %v, want >= %v", gap, officialProbeMinGap)
-		}
-		// 落在 [hour, hour+window) 内: 跨零点的窗口按 24 小时折算后再比较。
-		offset := next.Hour() - hour
-		if offset < 0 {
-			offset += 24
-		}
-		if time.Duration(offset)*time.Hour >= officialProbeWindow {
-			t.Fatalf("官方成员到期时刻 %v 不在 %d 点起的 %v 窗口内", next, hour, officialProbeWindow)
 		}
 	}
 }
@@ -60,12 +36,12 @@ func TestProbeDueAt_spreadsUnseenItems(t *testing.T) {
 
 	now := time.Now().Unix()
 	for _, itemID := range []int{1, 7, 43200, 99999} {
-		dueAt := probeDueAt(itemID, now, false)
+		dueAt := probeDueAt(itemID, now)
 		if dueAt < now || dueAt >= now+probeScheduleSpreadSeconds {
 			t.Fatalf("item %d 初始到期偏移 = %d, want [0, %d)", itemID, dueAt-now, probeScheduleSpreadSeconds)
 		}
 		// 已排期的成员再问一次必须得到同一时刻: 铺开是确定性的, 不能每次扫描重新掷骰子。
-		if again := probeDueAt(itemID, now, false); again != dueAt {
+		if again := probeDueAt(itemID, now); again != dueAt {
 			t.Fatalf("item %d 两次读取不一致: %d != %d", itemID, again, dueAt)
 		}
 	}
@@ -98,4 +74,32 @@ func resetProbeScheduleForTest() {
 	probeScheduleMu.Lock()
 	probeSchedule = make(map[int]int64)
 	probeScheduleMu.Unlock()
+}
+
+// 官方渠道不参与定时探测: 每次探测都消耗真实额度, 失败又不会自愈。
+// 不可用成员(渠道或凭据被禁用)同样跳过: 探了只会得到 unavailable。
+// 渠道查不到按非官方处理, 交给探测自己报错。
+func TestAutoProbeSkip(t *testing.T) {
+	available := model.GroupItem{Available: true}
+	unavailable := model.GroupItem{Available: false}
+	official := model.Channel{ChannelConfig: model.ChannelConfig{Official: true}}
+	community := model.Channel{ChannelConfig: model.ChannelConfig{Official: false}}
+
+	cases := []struct {
+		name    string
+		item    model.GroupItem
+		channel model.Channel
+		err     error
+		want    bool
+	}{
+		{"普通成员", available, community, nil, false},
+		{"官方成员", available, official, nil, true},
+		{"被禁用的成员", unavailable, community, nil, true},
+		{"渠道查不到", available, model.Channel{}, errors.New("not found"), false},
+	}
+	for _, tc := range cases {
+		if got := autoProbeSkip(tc.item, tc.channel, tc.err); got != tc.want {
+			t.Fatalf("%s: autoProbeSkip = %v, want %v", tc.name, got, tc.want)
+		}
+	}
 }
