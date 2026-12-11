@@ -1,5 +1,8 @@
 // 缓存策略或预缓存结构变化时递增版本，以便激活阶段清理旧缓存。
-const CACHE_VERSION = 'v2';
+// 构建时由 vite.config.ts 的 swVersion 插件替换成当前构建号。
+// 写死版本号会让旧 bundle 一直留在 static 缓存里: SW 不变就不更新, 断网回退时
+// 会把修复前的旧代码重新跑起来(旧代码在 401 上会登出并删凭据)。
+const CACHE_VERSION = '__BUILD_ID__';
 const CACHE_NAMES = {
     shell: `octopus-shell-${CACHE_VERSION}`,
     static: `octopus-static-${CACHE_VERSION}`,

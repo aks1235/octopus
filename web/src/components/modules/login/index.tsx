@@ -17,13 +17,23 @@ import {
 
 type LoginMode = 'user' | 'apikey';
 
+// TRUST_DEVICE_KEY 记录用户对「信任此设备」的选择(1 勾选 / 0 取消), 缺省视为勾选。
+const TRUST_DEVICE_KEY = 'octopus-trust-device';
+
+function readTrustDevice(): boolean {
+  if (typeof window === 'undefined') return true;
+  return window.localStorage.getItem(TRUST_DEVICE_KEY) !== '0';
+}
+
 // LoginForm 渲染用户密码和 API Key 两种登录表单。
 export function LoginForm() {
   const t = useTranslations('login')
   const [mode, setMode] = useState<LoginMode>('user')
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
-  const [trustDevice, setTrustDevice] = useState(false) // trustDevice 表示是否请求后端签发 30 天登录凭证。
+  // 「信任此设备」默认勾选并记住上次选择: 面板是自建服务, 没有理由每次只发 24 小时。
+  // 之前默认不勾又不记忆, 每次被踢回登录页都要重新勾, 漏一次就回到 24 小时循环。
+  const [trustDevice, setTrustDevice] = useState(readTrustDevice)
   const [apiKey, setApiKey] = useState("")
   const [error, setError] = useState<string | null>(null)
 
@@ -114,7 +124,11 @@ export function LoginForm() {
                   <Checkbox
                     id="trust-device"
                     checked={trustDevice}
-                    onCheckedChange={(checked) => setTrustDevice(checked === true)}
+                    onCheckedChange={(checked) => {
+                      const next = checked === true;
+                      setTrustDevice(next);
+                      window.localStorage.setItem(TRUST_DEVICE_KEY, next ? '1' : '0');
+                    }}
                     disabled={isPending}
                   />
                   <FieldLabel htmlFor="trust-device" className="text-muted-foreground">

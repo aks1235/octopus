@@ -111,11 +111,9 @@ export const useAuthStore = create<AuthState>()(
                     token: null,
                     isLoading: false
                 });
-                if (typeof document !== 'undefined') {
-                    // 与后端 auth.CookieName 保持一致; 带产品前缀是为了避免同一 host 上
-                    // 别的服务(另一个 Octopus 实例等)用同名 cookie 把登录态覆盖掉。
-                    document.cookie = 'octopus_auth=; Max-Age=0; Path=/; SameSite=Lax';
-                }
+                // 故意不删 cookie: 凭据该不该作废由服务端判断(校验失败时中间件会清)。
+                // 前端只要收到一次 401 就删, 会把「浏览器启动早期请求还没带上 cookie」
+                // 这类一次性误判放大成永久掉线 —— 表现就是第二天必须重新输密码。
             }
         }),
         {

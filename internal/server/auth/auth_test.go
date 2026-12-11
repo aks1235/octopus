@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -170,5 +171,19 @@ func TestRenewalExpire(t *testing.T) {
 				t.Fatalf("RenewalExpire() expire = %d, want %d", got, c.want)
 			}
 		})
+	}
+}
+
+// TestSecretUnavailableIsClassifiable 保证「密钥取不到」能被包成可识别错误。
+//
+// 中间件用 errors.Is 区分「服务端故障(回 5xx, 保留 cookie)」和「凭据失效(回 401, 清 cookie)」,
+// 这里一旦退化成普通错误, 一次数据库抖动就会重新变成一次掉线。
+func TestSecretUnavailableIsClassifiable(t *testing.T) {
+	err := fmt.Errorf("%w: %v", ErrSecretUnavailable, errors.New("read auth secret: database is locked"))
+	if !errors.Is(err, ErrSecretUnavailable) {
+		t.Fatalf("errors.Is(err, ErrSecretUnavailable) = false, want true")
+	}
+	if errors.Is(errors.New("token is expired"), ErrSecretUnavailable) {
+		t.Fatal("凭据失效不应被识别为密钥不可用")
 	}
 }

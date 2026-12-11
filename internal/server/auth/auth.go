@@ -3,6 +3,7 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -20,6 +21,12 @@ import (
 // 带产品前缀而不是裸 "auth": cookie 按 host 隔离但不区分端口, 同一台机器上同时跑两个
 // Octopus(或别的同样用 "auth" 的服务)时会同名互相覆盖, 用户看到的是"用着用着被踢回登录页"。
 const CookieName = "octopus_auth"
+
+// ErrSecretUnavailable 表示签名密钥取不到(数据库未就绪、设置项缺失等)。
+//
+// 这是服务端故障, 不是凭据问题: 调用方必须回 5xx 并且**不要**删除用户的 cookie。
+// 若按 401 处理, 前端会登出并清掉一张本来有效的凭据 —— 一次数据库抖动就变成一次掉线。
+var ErrSecretUnavailable = errors.New("auth signing secret unavailable")
 
 var (
 	signingKeyMu sync.Mutex
@@ -44,7 +51,7 @@ func signingSecret() ([]byte, error) {
 		func(v string) error { return op.SettingSetString(model.SettingKeyAuthSecret, v) },
 	)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrSecretUnavailable, err)
 	}
 	signingKey = []byte(value)
 	return signingKey, nil
