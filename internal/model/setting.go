@@ -10,6 +10,22 @@ import (
 
 type SettingKey string
 
+// 转发日志正文的存储粒度, 即 relay_log_content_mode 的取值。
+//
+// 背景: agent loop 客户端每一轮都把完整历史重新发一遍, 存全量等于按轮数平方膨胀
+// (实测 1.9 万条请求吃掉 6.5G, 单条均值 254KB, 其中九成是重复携带的历史)。
+// 三种粒度的取舍:
+//   - full:  与改前完全一致, 存原始请求体。排查最省事, 空间最贵。
+//   - delta: 只存"最后一条 assistant 之后"的消息, 即本轮真正新增的部分。
+//     首轮请求、非 chat 结构(embeddings 等)、畸形 JSON 一律退回全量,
+//     所以最坏情况等同于 full, 不会比现状更差。
+//   - off:   请求与响应正文都不落库, 只留元数据(账本语义)。
+const (
+	RelayLogContentModeFull  = "full"
+	RelayLogContentModeDelta = "delta"
+	RelayLogContentModeOff   = "off"
+)
+
 const (
 	SettingKeyProxyURL                SettingKey = "proxy_url"
 	SettingKeyStatsSaveInterval       SettingKey = "stats_save_interval"        // 将统计信息写入数据库的周期(分钟)
@@ -19,6 +35,7 @@ const (
 	SettingKeyHealthFailThreshold     SettingKey = "health_fail_threshold"      // 渠道连续健康检查失败多少次后自动禁用
 	SettingKeyRelayLogKeepEnabled     SettingKey = "relay_log_keep_enabled"     // 是否保留历史转发日志(关闭时仅内存保留最近若干条)
 	SettingKeyRelayLogKeepPeriod      SettingKey = "relay_log_keep_period"      // 历史日志保留天数, 超期由周期任务清理
+	SettingKeyRelayLogContentMode     SettingKey = "relay_log_content_mode"     // 日志正文存储粒度: full/delta/off, 默认 delta
 	SettingKeyModelFilter             SettingKey = "model_filter"               // 渠道拉取模型列表时的全局过滤正则; 留空表示不过滤
 	SettingKeyGroupProbeEnabled       SettingKey = "group_probe_enabled"        // 是否定时探测分组成员可用性(6-12 小时随机一轮); 默认关闭
 	SettingKeyGrantProbeKeepDays      SettingKey = "grant_probe_keep_days"      // 探测历史保留天数, 0 表示不清理; 与转发日志保留期互不影响
@@ -35,16 +52,17 @@ type Setting struct {
 func DefaultSettings() []Setting {
 	return []Setting{
 		{Key: SettingKeyProxyURL, Value: ""},
-		{Key: SettingKeyStatsSaveInterval, Value: "10"},       // 默认10分钟保存一次统计信息
-		{Key: SettingKeyCORSAllowOrigins, Value: ""},          // CORS 默认不允许跨域，设置为 "*" 才允许所有来源
-		{Key: SettingKeyModelInfoUpdateInterval, Value: "24"}, // 默认24小时更新一次模型信息
-		{Key: SettingKeyHealthCheckInterval, Value: "30"},     // 默认30分钟健康检查一次渠道, 0 表示关闭
-		{Key: SettingKeyHealthFailThreshold, Value: "3"},      // 默认连续失败3次自动禁用渠道
-		{Key: SettingKeyRelayLogKeepEnabled, Value: "true"},   // 默认保留历史日志
-		{Key: SettingKeyRelayLogKeepPeriod, Value: "7"},       // 默认日志保存7天
-		{Key: SettingKeyModelFilter, Value: ""},               // 默认不过滤模型
-		{Key: SettingKeyGroupProbeEnabled, Value: "false"},    // 默认不自动探测: 探测会产生真实上游请求与配额消耗, 由人工开启
-		{Key: SettingKeyGrantProbeKeepDays, Value: "90"},      // 探测历史默认留 90 天: 体量极小, 保留三个月的对比窗口更有用
+		{Key: SettingKeyStatsSaveInterval, Value: "10"},                       // 默认10分钟保存一次统计信息
+		{Key: SettingKeyCORSAllowOrigins, Value: ""},                          // CORS 默认不允许跨域，设置为 "*" 才允许所有来源
+		{Key: SettingKeyModelInfoUpdateInterval, Value: "24"},                 // 默认24小时更新一次模型信息
+		{Key: SettingKeyHealthCheckInterval, Value: "30"},                     // 默认30分钟健康检查一次渠道, 0 表示关闭
+		{Key: SettingKeyHealthFailThreshold, Value: "3"},                      // 默认连续失败3次自动禁用渠道
+		{Key: SettingKeyRelayLogKeepEnabled, Value: "true"},                   // 默认保留历史日志
+		{Key: SettingKeyRelayLogKeepPeriod, Value: "7"},                       // 默认日志保存7天
+		{Key: SettingKeyRelayLogContentMode, Value: RelayLogContentModeDelta}, // 默认只存本轮新增: agent loop 每轮重发完整历史, 全量落库会按轮数平方膨胀
+		{Key: SettingKeyModelFilter, Value: ""},                               // 默认不过滤模型
+		{Key: SettingKeyGroupProbeEnabled, Value: "false"},                    // 默认不自动探测: 探测会产生真实上游请求与配额消耗, 由人工开启
+		{Key: SettingKeyGrantProbeKeepDays, Value: "90"},                      // 探测历史默认留 90 天: 体量极小, 保留三个月的对比窗口更有用
 		// 留空表示"尚未生成", 由 auth 包在首次签发 token 时生成随机值并写回。
 		{Key: SettingKeyAuthSecret, Value: ""},
 	}
@@ -81,6 +99,12 @@ func (s *Setting) Validate() error {
 			return fmt.Errorf("relay log keep enabled must be true or false")
 		}
 		return nil
+	case SettingKeyRelayLogContentMode:
+		switch s.Value {
+		case RelayLogContentModeFull, RelayLogContentModeDelta, RelayLogContentModeOff:
+			return nil
+		}
+		return fmt.Errorf("relay log content mode must be full, delta or off")
 	case SettingKeyGroupProbeEnabled:
 		if s.Value != "true" && s.Value != "false" {
 			return fmt.Errorf("group probe enabled must be true or false")

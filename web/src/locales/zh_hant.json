@@ -413,6 +413,13 @@
                 "placeholder": "天數",
                 "invalid": "保留天數須為非負整數"
             },
+            "contentMode": {
+                "label": "正文儲存粒度",
+                "full": "完整正文",
+                "delta": "僅本輪新增",
+                "off": "不存正文",
+                "hint": "agent 類客戶端每輪都重發完整歷史，選「僅本輪新增」後單條日誌從數百 KB 降到數 KB，歷史部分仍可從同會話更早的日誌裡查到。"
+            },
             "clearLive": {
                 "label": "清空即時日誌",
                 "button": "清空"
@@ -638,6 +645,8 @@
             "tipSpeed": "進行中依目前階段(思考/輸出)的字元速度;完成後為輸出 token 速度",
             "tipFirstToken": "從發出請求到首個回應的時間",
             "requestBodySummary": "請求體 {size}，點開查看",
+            "deltaOnlyHint": "本檔只儲存本輪新增的訊息，歷史部分在同會話更早的日誌裡",
+            "sessionPrev": "同會話前序",
             "messageCount": "共 {count} 條訊息",
             "viewDetailHint": "點任一筆可查看完整請求與回應",
             "scopeNew": "本次新增",

@@ -45,6 +45,10 @@ func init() {
 				Handle(getResponseBody),
 		).
 		AddRoute(
+			router.NewRoute("/:id/session", http.MethodGet).
+				Handle(getLogSession),
+		).
+		AddRoute(
 			router.NewRoute("/:id", http.MethodGet).
 				Handle(getLogDetail),
 		).
@@ -189,6 +193,33 @@ func getLogDetail(c *gin.Context) {
 	}
 
 	resp.Success(c, logDetail)
+}
+
+// getLogSession 返回同会话中不晚于该条的最近若干条日志摘要。
+//
+// 用途: delta 档只存"本轮新增", 前序内容要靠同一会话更早的那些日志还原,
+// 详情弹窗据此列出可点开的"前几轮"。只回时间/模型/用量等轻量字段, 正文仍按需单条拉取。
+// 会话指纹为空(非 chat 请求)时返回空数组, 前端据此不显示入口。
+func getLogSession(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil {
+		resp.Error(c, http.StatusBadRequest, "invalid log id")
+		return
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+
+	list, err := op.RelayLogSessionPrev(c.Request.Context(), id, limit)
+	if err != nil {
+		// 与 getLogDetail 同一口径: 取不到就当这条日志不存在。
+		resp.Error(c, http.StatusNotFound, "log not found")
+		return
+	}
+	if list == nil {
+		// 返回非 null 的空数组, 前端解构更稳。
+		list = []op.RelayLogSessionEntry{}
+	}
+
+	resp.Success(c, list)
 }
 
 // interruptRound 中止请求当前轮次匹配的上游调用。

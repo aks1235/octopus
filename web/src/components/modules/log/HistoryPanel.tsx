@@ -388,7 +388,12 @@ export function HistoryPanel() {
                 )}
             </div>
 
-            <RequestDetailDialog open={detailOpen} onOpenChange={setDetailOpen} requestId={detailRequestId} />
+            <RequestDetailDialog
+                open={detailOpen}
+                onOpenChange={setDetailOpen}
+                requestId={detailRequestId}
+                onNavigate={handleOpenDetail}
+            />
         </div>
     );
 }

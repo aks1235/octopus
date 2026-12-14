@@ -338,6 +338,11 @@ func keyTestLogFinalize(channel model.Channel, channelKey model.ChannelKey, mode
 			}
 		}
 	}
+	// 探测日志同样遵守 off 档: 不存正文就该一条都不存, 不能因为"探测体量小"留个例外。
+	// 探测体本来就只有几 KB, 不需要增量切分。
+	if op.RelayLogContentMode() == model.RelayLogContentModeOff {
+		requestContent, responseContent = "", ""
+	}
 	relayLog := model.RelayLog{
 		Time:              time.Now().Unix(),
 		RequestModelName:  modelName,

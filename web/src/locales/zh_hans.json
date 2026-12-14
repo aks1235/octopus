@@ -413,6 +413,13 @@
                 "placeholder": "天数",
                 "invalid": "保留天数须为非负整数"
             },
+            "contentMode": {
+                "label": "正文存储粒度",
+                "full": "完整正文",
+                "delta": "仅本轮新增",
+                "off": "不存正文",
+                "hint": "agent 类客户端每轮都重发完整历史，选「仅本轮新增」后单条日志从数百 KB 降到数 KB，历史部分仍可从同会话更早的日志里查到。"
+            },
             "clearLive": {
                 "label": "清空实时日志",
                 "button": "清空"
@@ -638,6 +645,8 @@
             "tipSpeed": "进行中按当前阶段(思考/输出)的字符速度;完成后为输出 token 速度",
             "tipFirstToken": "从发出请求到首个响应的时间",
             "requestBodySummary": "请求体 {size}，点开查看",
+            "deltaOnlyHint": "本档只保存本轮新增的消息，历史部分在同会话更早的日志里",
+            "sessionPrev": "同会话前序",
             "messageCount": "共 {count} 条消息",
             "viewDetailHint": "点任一条可查看完整请求与响应",
             "scopeNew": "本次新增",

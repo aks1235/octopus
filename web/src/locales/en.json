@@ -413,6 +413,13 @@
                 "placeholder": "days",
                 "invalid": "Retention days must be a non-negative integer"
             },
+            "contentMode": {
+                "label": "Stored content",
+                "full": "Full body",
+                "delta": "New turn only",
+                "off": "No content",
+                "hint": "Agent clients resend the whole history every turn. \"New turn only\" cuts a log from hundreds of KB to a few KB; earlier context is still in earlier logs of the same session."
+            },
             "clearLive": {
                 "label": "Clear live logs",
                 "button": "Clear"
@@ -638,6 +645,8 @@
             "tipSpeed": "Character speed of the current phase (thinking/output) while streaming; output token speed once finished",
             "tipFirstToken": "Time from sending the request to the first response",
             "requestBodySummary": "Request body {size}, click to view",
+            "deltaOnlyHint": "Only the messages added in this turn are stored; earlier context is in earlier logs of the same session",
+            "sessionPrev": "Earlier in this session",
             "messageCount": "{count} messages",
             "viewDetailHint": "Click any row to see the full request and response",
             "scopeNew": "New this turn",

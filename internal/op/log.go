@@ -2,8 +2,11 @@ package op
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +16,7 @@ import (
 	"github.com/bestruirui/octopus/internal/model"
 	"github.com/bestruirui/octopus/internal/utils/snowflake"
 	"github.com/charmbracelet/log"
+	"github.com/tidwall/gjson"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -566,6 +570,204 @@ func RelayLogGet(ctx context.Context, id int64) (*model.RelayLog, error) {
 		return nil, err
 	}
 	return &log, nil
+}
+
+// relayLogDeltaMinBytes 低于该体积的请求体不做增量切分。
+// 小请求本身不占空间, 却要为切分付一次 JSON 解析; 设阈值让受益者只有长上下文(agent loop)。
+const relayLogDeltaMinBytes = 32 * 1024
+
+// relayLogDeltaMaxBytes 单条增量内容的上限。超限时从尾部(最近的消息)往前保留,
+// 更早的消息丢弃并在 JSON 里标记 _truncated: 排查要看的是这一轮最后发了什么, 尾巴比头有用。
+const relayLogDeltaMaxBytes = 256 * 1024
+
+// relayLogSessionWindow 是同会话前序的搜索窗口(秒)。
+// session_fingerprint 刻意不建索引: 在留存表上建索引要扫一遍全表, 每次写入还要多维护一份。
+// 改用时间窗把候选压到"一天内"的量级, 走已有的 idx_relay_log_time 后再按指纹过滤。
+const relayLogSessionWindow = 24 * 60 * 60
+
+// RelayLogContentMode 返回当前生效的正文存储粒度。
+// 设置缺失或取值非法时按 delta 处理: 与默认值一致, 不让一个坏值把日志打回全量。
+func RelayLogContentMode() string {
+	mode, err := SettingGetString(model.SettingKeyRelayLogContentMode)
+	if err != nil {
+		return model.RelayLogContentModeDelta
+	}
+	switch mode {
+	case model.RelayLogContentModeFull, model.RelayLogContentModeDelta, model.RelayLogContentModeOff:
+		return mode
+	}
+	return model.RelayLogContentModeDelta
+}
+
+// RelayLogRequestContent 按 mode 决定落库的请求正文、正文形态与会话指纹。
+// content 为空表示本次不存正文(off 模式)。
+func RelayLogRequestContent(body, mode string) (content, kind, fingerprint string) {
+	if mode == model.RelayLogContentModeOff || body == "" {
+		return "", "", ""
+	}
+	fingerprint = relayLogSessionFingerprint(body)
+	if mode != model.RelayLogContentModeDelta || len(body) < relayLogDeltaMinBytes {
+		return body, model.RelayLogContentKindFull, fingerprint
+	}
+	delta, ok := relayLogDeltaMessages(body)
+	if !ok {
+		return body, model.RelayLogContentKindFull, fingerprint
+	}
+	return delta, model.RelayLogContentKindDelta, fingerprint
+}
+
+// relayLogDeltaMessages 切出"最后一条 assistant 之后"的消息, 拼成 {"messages":[...]}。
+// 返回 false 表示切不出增量(首轮请求 / 非 chat 结构 / 畸形 JSON), 调用方应退回全量。
+//
+// 口径与前端 ContentBody 的简洁档一致: 前端本来就是取"最后一条 assistant 之后"的消息来画,
+// 所以这里切完的 JSON 在详情弹窗里直接可读, 不必为 delta 另做一套解析。
+func relayLogDeltaMessages(body string) (string, bool) {
+	messages, ok := relayLogMessagesOf(body)
+	if !ok {
+		return "", false
+	}
+	boundary := -1
+	for i := len(messages) - 1; i >= 0; i-- {
+		if relayLogMessageRole(messages[i]) == "assistant" {
+			boundary = i
+			break
+		}
+	}
+	// assistant 就是最后一条说明本轮还没产生新消息; 一条都没有说明是首轮请求。两者都按全量存。
+	if boundary < 0 || boundary == len(messages)-1 {
+		return "", false
+	}
+
+	kept, omitted := relayLogTailWithin(messages[boundary+1:], relayLogDeltaMaxBytes)
+	encoded, err := json.Marshal(kept)
+	if err != nil {
+		return "", false
+	}
+	var builder strings.Builder
+	builder.Grow(len(encoded) + 48)
+	builder.WriteString(`{"messages":`)
+	builder.Write(encoded)
+	if omitted > 0 {
+		builder.WriteString(`,"_truncated":{"omitted":`)
+		builder.WriteString(strconv.Itoa(omitted))
+		builder.WriteString(`}`)
+	}
+	builder.WriteString("}")
+	return builder.String(), true
+}
+
+// relayLogTailWithin 从尾部往前累加到预算为止, 至少保留最后一条:
+// 单条消息本身超过预算时(大段工具输出), 宁可超一点也不存空数组。
+func relayLogTailWithin(messages []json.RawMessage, budget int) ([]json.RawMessage, int) {
+	total, start := 0, len(messages)
+	for i := len(messages) - 1; i >= 0; i-- {
+		total += len(messages[i]) + 1
+		if total > budget && i < len(messages)-1 {
+			break
+		}
+		start = i
+	}
+	return messages[start:], start
+}
+
+// relayLogMessagesOf 取顶层 messages 数组并拆成逐条原始 JSON。
+// 不做整树解析: gjson 只定位这一个键, 每条消息以 RawMessage 原样保留,
+// 重编码时字段顺序与转义都不被改写, 存下来的东西和客户端发的形态一致。
+func relayLogMessagesOf(body string) ([]json.RawMessage, bool) {
+	messagesRaw := gjson.Get(body, "messages")
+	if !messagesRaw.IsArray() {
+		return nil, false
+	}
+	var messages []json.RawMessage
+	if err := json.Unmarshal([]byte(messagesRaw.Raw), &messages); err != nil || len(messages) == 0 {
+		return nil, false
+	}
+	return messages, true
+}
+
+// relayLogMessageRole 只解码 role 一个字段, 不为判定角色把整条消息解析一遍。
+func relayLogMessageRole(message json.RawMessage) string {
+	var head struct {
+		Role string `json:"role"`
+	}
+	if err := json.Unmarshal(message, &head); err != nil {
+		return ""
+	}
+	return head.Role
+}
+
+// relayLogSessionFingerprint 用首条 user 消息算会话指纹。
+// agent 客户端每轮都重发整段历史, 首条 user 消息在整个会话里恒定, 因此它可以充当会话标识。
+// 取不到(非 chat 请求、畸形 JSON)返回空串, 此时不提供"前序"入口。
+//
+// 已知局限, 都只影响"展开前序"这个便利功能, 不改变日志本身与 delta 的正确性:
+//  1. 同一句话开头的两个会话会被并成一条;
+//  2. 客户端中途压缩上下文、把首条 user 消息裁掉时指纹会变, 表现为找不到前序。
+func relayLogSessionFingerprint(body string) string {
+	messages, ok := relayLogMessagesOf(body)
+	if !ok {
+		return ""
+	}
+	for _, message := range messages {
+		if relayLogMessageRole(message) != "user" {
+			continue
+		}
+		data := message
+		// 首条 user 可能本身就是长文档, 只哈希前 4KB: 够区分, 又不让每次请求都哈希一大段。
+		if len(data) > 4096 {
+			data = data[:4096]
+		}
+		sum := sha256.Sum256(data)
+		return fmt.Sprintf("%x", sum[:8])
+	}
+	return ""
+}
+
+// RelayLogSessionEntry 是同会话前序条目: 只够前端画出"这是哪一轮", 不含正文。
+type RelayLogSessionEntry struct {
+	ID               int64  `json:"id"`
+	Time             int64  `json:"time"`
+	RequestModelName string `json:"request_model_name"`
+	InputTokens      int    `json:"input_tokens"`
+	OutputTokens     int    `json:"output_tokens"`
+	Status           string `json:"status"`
+	ContentKind      string `json:"content_kind"`
+}
+
+// RelayLogSessionPrev 返回同会话中不晚于该条的最近 limit 条日志, 按时间升序。
+// 只 Select 轻量列: 正文留在库里, 不随这个便利查询进内存。
+func RelayLogSessionPrev(ctx context.Context, id int64, limit int) ([]RelayLogSessionEntry, error) {
+	var current model.RelayLog
+	if err := db.GetDB().WithContext(ctx).
+		Select("id", "time", "session_fingerprint").
+		Where("id = ?", id).
+		First(&current).Error; err != nil {
+		return nil, err
+	}
+	if current.SessionFingerprint == "" {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+
+	var list []RelayLogSessionEntry
+	err := db.GetDB().WithContext(ctx).
+		Table("relay_logs").
+		Select("id", "time", "request_model_name", "input_tokens", "output_tokens", "status", "content_kind").
+		Where("session_fingerprint = ? AND id <> ? AND time <= ? AND time >= ?",
+			current.SessionFingerprint, id, current.Time, current.Time-relayLogSessionWindow).
+		Order("time DESC").
+		Limit(limit).
+		Find(&list).Error
+	if err != nil {
+		return nil, err
+	}
+	// 上面按时间倒序取"最近 N 条", 这里翻回升序, 前端直接按发生顺序画。
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
+	}
+	return list, nil
 }
 
 // RelayLogAttemptsByChannel 按渠道 ID 返回其在保留期内被尝试的每次调用明细。

@@ -509,22 +509,34 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 // 上游请求状态(RequestState)只在内存保留最近若干条, 历史回溯与渠道调用明细依赖此处的持久化;
 // 取消与失败的请求同样落库, 与 fork 语义一致(空 attempts 表示请求未真正发往任何上游)。
 func relayLogFinalize(request *RequestState, requestModel string, attempts []model.ChannelAttempt, apiKeyID int, userAgent, reasoningEffort string, firstValidAt time.Time) {
+	// 正文按 relay_log_content_mode 分档落库。agent loop 客户端每轮都重发完整历史,
+	// 全量存等于按轮数平方膨胀(delta 档只留本轮新增, 前序靠同会话更早的日志还原)。
+	// 这一档只在日志侧生效: 发往上游的请求体是 raw.Body, 与这里无关。
+	contentMode := op.RelayLogContentMode()
+	requestContent, contentKind, sessionFingerprint := op.RelayLogRequestContent(request.body, contentMode)
+	responseContent := request.responseBody
+	if contentMode == model.RelayLogContentModeOff {
+		responseContent = ""
+	}
+
 	relayLog := model.RelayLog{
-		Time:             request.StartedAt.Unix(),
-		RequestModelName: requestModel,
-		Attempts:         attempts,
-		TotalAttempts:    len(attempts),
-		UseTime:          int(request.Duration.Milliseconds()),
-		Error:            request.Error,
-		UserAgent:        userAgent,
-		ClientName:       detectClient(userAgent),
-		ReasoningEffort:  reasoningEffort,
-		Protocol:         request.Protocol,
-		TargetProtocol:   request.TargetProtocol,
-		Streaming:        &request.Streaming,
-		Status:           string(request.Status),
-		RequestContent:   request.body,
-		ResponseContent:  request.responseBody,
+		Time:               request.StartedAt.Unix(),
+		RequestModelName:   requestModel,
+		Attempts:           attempts,
+		TotalAttempts:      len(attempts),
+		UseTime:            int(request.Duration.Milliseconds()),
+		Error:              request.Error,
+		UserAgent:          userAgent,
+		ClientName:         detectClient(userAgent),
+		ReasoningEffort:    reasoningEffort,
+		Protocol:           request.Protocol,
+		TargetProtocol:     request.TargetProtocol,
+		Streaming:          &request.Streaming,
+		Status:             string(request.Status),
+		RequestContent:     requestContent,
+		ResponseContent:    responseContent,
+		ContentKind:        contentKind,
+		SessionFingerprint: sessionFingerprint,
 	}
 
 	// 最终渠道取最后一次成功尝试, 无成功尝试时取最后一次尝试, 与 fork saveLog 语义一致。

@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslations } from 'use-intl';
 import { Loader2, Send, MessageSquare, AlertCircle, ChevronDown, Clock, Coins, Gauge, RotateCw, CheckCircle2, XCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { getLogDetail } from '@/api/log-history';
+import { getLogDetail, useLogSession } from '@/api/log-history';
 import {
     DialogRoot,
     DialogContent,
@@ -29,11 +29,13 @@ export interface RequestDetailDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     requestId: number | null;
+    /** 点「同会话前序」里的某一条时回调, 由调用方把 requestId 切过去; 不传则只展示不跳转。 */
+    onNavigate?: (id: number) => void;
 }
 
 // formatSizeBytes/lastMessageOf/简洁档与全量档视图已抽到 log/ContentBody 共用模块,
 // 与实时详情弹窗(Item.tsx)保持单一实现。
-export function RequestDetailDialog({ open, onOpenChange, requestId }: RequestDetailDialogProps) {
+export function RequestDetailDialog({ open, onOpenChange, requestId, onNavigate }: RequestDetailDialogProps) {
     const t = useTranslations('log.card');
     const tLog = useTranslations('log.channelAttempts');
     // 简洁模式(默认)不渲染请求体; 「查看请求体」开启后进入调试档, 记忆于会话内即可(不持久化)。
@@ -54,6 +56,12 @@ export function RequestDetailDialog({ open, onOpenChange, requestId }: RequestDe
     const detail = detailQuery.data ?? null;
     const loading = detailQuery.isLoading;
     const error = detailQuery.isError;
+
+    // 同会话前序: delta 档只存本轮新增, 完整对话要顺着这里往前翻。
+    // 非 chat 请求没有会话指纹, 服务端返回空数组, 这里自然不渲染。
+    const sessionQuery = useLogSession(requestId, open && detail != null);
+    const sessionPrev = sessionQuery.data ?? [];
+    const sessionPrevShown = sessionPrev.slice(-12);
 
     // 输出速度由落库字段推导, 无输出 token 或分母无效时不展示。
     const speed = detail ? outputSpeed(detail.output_tokens, detail.use_time, detail.ftut) : null;
@@ -119,6 +127,12 @@ export function RequestDetailDialog({ open, onOpenChange, requestId }: RequestDe
                                 <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border bg-muted/50 shrink-0">
                                     <Send className="size-4 text-green-500" />
                                     <span className="text-sm font-medium">{t('requestContent')}</span>
+                                    {/* delta 档只存了本轮新增: 就地标出来, 免得看成"请求体就这么短"。 */}
+                                    {detail.content_kind === 'delta' && (
+                                        <Badge variant="outline" className="text-[10px] px-1.5 py-0" title={t('deltaOnlyHint')}>
+                                            {t('scopeNew')}
+                                        </Badge>
+                                    )}
                                     {/* 展开后提供收起入口; 收起即卸载请求体渲染, 不保留 DOM。 */}
                                     {showRequestBody && (
                                         <Button
@@ -147,6 +161,34 @@ export function RequestDetailDialog({ open, onOpenChange, requestId }: RequestDe
                                         <div className="p-4 text-sm text-muted-foreground">{t('noRequestContent')}</div>
                                     )}
                                 </div>
+                                {/* 同会话前序: 一条条点回去就是完整的对话链路; 只列 id, 正文仍按需单条拉。 */}
+                                {sessionPrev.length > 0 && (
+                                    <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-t border-border bg-muted/20 px-3 py-2">
+                                        <span className="shrink-0 text-xs text-muted-foreground">{t('sessionPrev')}</span>
+                                        {sessionPrevShown.map((entry) => (
+                                            onNavigate ? (
+                                                <Button
+                                                    key={entry.id}
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-6 shrink-0 rounded-lg px-2 font-mono text-[11px]"
+                                                    onClick={() => onNavigate(entry.id)}
+                                                >
+                                                    #{entry.id}
+                                                </Button>
+                                            ) : (
+                                                <Badge key={entry.id} variant="outline" className="shrink-0 font-mono text-[11px]">
+                                                    #{entry.id}
+                                                </Badge>
+                                            )
+                                        ))}
+                                        {sessionPrev.length > sessionPrevShown.length && (
+                                            <span className="shrink-0 text-xs text-muted-foreground">
+                                                +{sessionPrev.length - sessionPrevShown.length}
+                                            </span>
+                                        )}
+                                    </div>
+                                )}
                             </div>
                             <div className="flex flex-col rounded-2xl border border-border bg-muted/30 overflow-hidden min-h-0">
                                 <div className="flex items-center gap-2 px-3 py-2.5 border-b border-border bg-muted/50 shrink-0">

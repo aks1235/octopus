@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from './client';
 
 /**
@@ -78,6 +78,13 @@ export interface RelayLog {
     request_content?: string;
     response_content?: string;
     debug_content?: string;
+    /**
+     * 请求正文形态: full = 客户端原始请求体, delta = 只存本轮新增(JSON 形如 {"messages":[...]})。
+     * 空值来自改前的历史行, 一律按 full 解释。
+     */
+    content_kind?: 'full' | 'delta' | '';
+    /** 会话指纹(首条 user 消息的哈希); 空值表示非 chat 请求, 没有"前序"可言。 */
+    session_fingerprint?: string;
     error: string;
     attempts?: ChannelAttempt[];
     total_attempts?: number;
@@ -97,6 +104,33 @@ export interface RelayLog {
  */
 export async function getLogDetail(id: number): Promise<RelayLog> {
     return apiRequest<RelayLog>(`/api/v1/log/${id}`);
+}
+
+/**
+ * 同会话前序条目: 只够画出"这是哪一轮", 不含正文。
+ * delta 档只存本轮新增, 历史部分要靠这些更早的记录逐条点开还原。
+ */
+export interface LogSessionEntry {
+    id: number;
+    time: number;
+    request_model_name: string;
+    input_tokens: number;
+    output_tokens: number;
+    status: string;
+    content_kind?: 'full' | 'delta' | '';
+}
+
+/**
+ * 取同会话中不晚于该条的最近若干条日志。无会话指纹时服务端返回空数组,
+ * 因此这里的 enabled 只取决于是否打开详情, 不必前端再判断指纹。
+ */
+export function useLogSession(id: number | null, enabled: boolean) {
+    return useQuery({
+        queryKey: ['log-history', 'session', id],
+        enabled: enabled && id != null,
+        queryFn: () => apiRequest<LogSessionEntry[]>(`/api/v1/log/${id}/session`),
+        staleTime: 60_000,
+    });
 }
 
 /**

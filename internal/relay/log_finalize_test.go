@@ -2,7 +2,9 @@ package relay
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,6 +124,79 @@ func TestRelayLogFinalize_assemblesFromTerminalState(t *testing.T) {
 	}
 	if got.UseTime < 1900 || got.UseTime > 2200 {
 		t.Errorf("use time = %d ms, want ~2000", got.UseTime)
+	}
+}
+
+// TestRelayLogFinalize_deltaStoresOnlyNewTurn 默认 delta 档下, 长上下文请求只落"本轮新增":
+// 历史(user+assistant)被丢掉, 本轮的问题保留, 并记下会话指纹供详情页串前序。
+func TestRelayLogFinalize_deltaStoresOnlyNewTurn(t *testing.T) {
+	setupRelayLogTest(t)
+
+	pad := strings.Repeat("历", 20000)
+	body := fmt.Sprintf(`{"model":"grp-x","messages":[`+
+		`{"role":"user","content":"%s"},`+
+		`{"role":"assistant","content":"上一轮的回答"},`+
+		`{"role":"user","content":"这轮的问题"}]}`, pad)
+
+	request := &RequestState{
+		ID:           4,
+		Status:       StatusSuccess,
+		StartedAt:    time.Now().Add(-time.Second),
+		Duration:     time.Second,
+		Model:        "grp-x",
+		body:         body,
+		responseBody: "RESP-BODY",
+	}
+
+	relayLogFinalize(request, "grp-x", nil, 0, "claude-code/1.0.6", "", time.Time{})
+
+	logs := flushAndLoad(t)
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 persisted log, got %d", len(logs))
+	}
+	got := logs[0]
+	if got.ContentKind != model.RelayLogContentKindDelta {
+		t.Fatalf("content kind = %q, want delta", got.ContentKind)
+	}
+	if got.SessionFingerprint == "" {
+		t.Error("session fingerprint should be set for chat body")
+	}
+	if strings.Contains(got.RequestContent, pad[:30]) {
+		t.Error("historical user message should be dropped from delta content")
+	}
+	if !strings.Contains(got.RequestContent, "这轮的问题") {
+		t.Error("current turn message should be kept")
+	}
+	if got.ResponseContent != "RESP-BODY" {
+		t.Errorf("response content = %q, want RESP-BODY", got.ResponseContent)
+	}
+}
+
+// TestRelayLogFinalize_offDropsAllContent off 档只留元数据: 请求与响应正文都不落库。
+func TestRelayLogFinalize_offDropsAllContent(t *testing.T) {
+	setupRelayLogTest(t)
+	if err := op.SettingSetString(model.SettingKeyRelayLogContentMode, model.RelayLogContentModeOff); err != nil {
+		t.Fatalf("set content mode: %v", err)
+	}
+
+	request := &RequestState{
+		ID:           5,
+		Status:       StatusSuccess,
+		StartedAt:    time.Now().Add(-time.Second),
+		Duration:     time.Second,
+		Model:        "grp-y",
+		body:         `{"model":"grp-y","messages":[{"role":"user","content":"hi"}]}`,
+		responseBody: "RESP-BODY",
+	}
+
+	relayLogFinalize(request, "grp-y", nil, 0, "", "", time.Time{})
+
+	logs := flushAndLoad(t)
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 persisted log, got %d", len(logs))
+	}
+	if logs[0].RequestContent != "" || logs[0].ResponseContent != "" {
+		t.Fatalf("off mode content = %q/%q, want empty", logs[0].RequestContent, logs[0].ResponseContent)
 	}
 }
 

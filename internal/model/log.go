@@ -111,6 +111,13 @@ type RelayLog struct {
 	TotalAttempts       int              `json:"total_attempts"`                         // 总尝试次数
 	UserAgent           string           `json:"user_agent"`                             // 原始 User-Agent 头
 	ClientName          string           `json:"client_name"`                            // 解析后的客户端标识（如 claude-code, cline 等）
+	// ContentKind 标注 RequestContent 的形态: full=客户端原始请求体, delta=仅本轮新增的消息。
+	// 空值一律按 full 处理: 改前落库的历史行没有这个字段, 不能让它们被误标成"只有新增"。
+	ContentKind string `json:"content_kind" gorm:"default:''"`
+	// SessionFingerprint 是会话指纹(首条 user 消息的哈希): delta 只存新增,
+	// 前序内容要靠同一会话更早的那几条日志还原, 靠它把相邻请求串起来。
+	// 空值表示无法判定(非 chat 请求、畸形 JSON), 此时不提供"前序"入口。
+	SessionFingerprint string `json:"session_fingerprint" gorm:"default:''"`
 	// MatchSnippet 是关键词搜索命中处的上下文片段, 仅列表接口在带关键词时填充。
 	// 不落库: 它由 request_content/response_content 现算, 存了只会多一份可漂移的副本。
 	MatchSnippet string `json:"match_snippet,omitempty" gorm:"-"`
@@ -124,6 +131,13 @@ type RelayLog struct {
 const (
 	RelayLogScopeNew     = "new"     // 命中在本轮新增的消息或本次响应里。
 	RelayLogScopeHistory = "history" // 命中在历史消息里(上一轮甚至更早说过, 这轮又原样带上)。
+)
+
+// 日志正文形态, 即 relay_logs.content_kind 的取值。
+// 空值(改前历史行)按 full 解释, 只有新写入的 delta 行才会被标注。
+const (
+	RelayLogContentKindFull  = "full"  // 客户端原始请求体全文
+	RelayLogContentKindDelta = "delta" // 仅本轮新增的消息(JSON: {"messages":[...]})
 )
 
 // 日志来源: 真实客户端转发, 还是面板/定时探测。
