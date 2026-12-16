@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import { GroupCard } from './Card';
 import { CreateDialogContent } from './Create';
 import { useGroupList } from '@/api/group';
+import { isGroupUnavailable } from './utils';
 import { PageActions, usePageActionsStore } from '@/components/common/PageActions';
 import { VirtualizedGrid } from '@/components/common/VirtualizedGrid';
 
@@ -60,9 +61,12 @@ export function Group() {
 
     const sortedGroups = useMemo(() => {
         if (!groups) return [];
-        return [...groups].sort((a, b) =>
-            sortOrder === 'asc' ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name)
-        );
+        return [...groups].sort((a, b) => {
+            // 不可用分组（无可用成员）恒排在底部：升降序只作用于各自内部，不会把它们翻回上面。
+            const unavailable = Number(isGroupUnavailable(a)) - Number(isGroupUnavailable(b));
+            if (unavailable !== 0) return unavailable;
+            return sortOrder === 'asc' ? a.name.localeCompare(b.name) : b.name.localeCompare(a.name);
+        });
     }, [groups, sortOrder]);
 
     const visibleGroups = useMemo(() => {

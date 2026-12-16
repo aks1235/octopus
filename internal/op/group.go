@@ -54,16 +54,35 @@ func GroupGet(id int) (model.Group, error) {
 	return groupSnapshot(group), nil
 }
 
-// GroupListModel 返回缓存中的全部分组模型名, 按名称定序。
+// GroupListModel 返回缓存中有可用成员的分组模型名, 按名称定序。
 // 两个消费方都不提供排序开关: /v1/models 由第三方客户端直接展示, API Key 面板按返回顺序列出可用模型,
 // 而缓存遍历顺序随机, 故顺序须由此处定稿。
+// 无可用成员的分组不对外声明: 客户端拿不到模型名, 也就不会发起注定挂起的请求。
 func GroupListModel() []string {
 	models := make([]string, 0, groupCache.Len())
 	for _, group := range groupCache.GetAll() {
+		if GroupHealthyMemberCount(group) == 0 {
+			continue
+		}
 		models = append(models, group.Name)
 	}
 	sort.Strings(models)
 	return models
+}
+
+// GroupHealthyMemberCount 统计分组的可用成员数, 口径与界面卡片的「可用 X/Y」完全一致:
+// 渠道与凭据均启用(available), 且最近探测未判死(probe_status != dead; 判死结论过期后仍不算可用, 只算「会被尝试」)。
+// 计数为 0 即不可用分组: 界面置底禁用, /v1/models 与 API Key 候选也不再列出。
+// 直接复用 groupSnapshot 的字段计算而非另写一份, 避免界面与后端口径分叉。
+func GroupHealthyMemberCount(group model.Group) int {
+	snapshot := groupSnapshot(group)
+	count := 0
+	for _, item := range snapshot.Items {
+		if item.Available && !item.ProbeBlocking && item.ProbeStatus != ProbeStatusDead {
+			count++
+		}
+	}
+	return count
 }
 
 // GroupContextLengths 返回分组名到已声明上下文窗口的映射, 未声明的分组不出现在结果里。

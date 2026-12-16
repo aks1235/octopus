@@ -22,6 +22,7 @@ import {
     type APIKey,
 } from '@/api/apikey';
 import { useGroupList } from '@/api/group';
+import { isGroupUnavailable } from '@/components/modules/group/utils';
 import { useStatsAPIKey } from '@/api/stats';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -92,7 +93,8 @@ function APIKeyForm({ apiKey, isPending, submitLabel, onSubmit, onClose }: APIKe
     });
     const [expireOpen, setExpireOpen] = useState(false);
 
-    const availableModels = Array.from(new Set(groups.map((g) => g.name).filter(Boolean)));
+    // 与 /v1/models 同口径：无可用成员的分组不列入可选模型。
+    const availableModels = Array.from(new Set(groups.filter((g) => !isGroupUnavailable(g)).map((g) => g.name).filter(Boolean)));
     const supportedModels = new Set(form.supported_models);
 
     const expireDate = parseExpireDate(form.expire_at);

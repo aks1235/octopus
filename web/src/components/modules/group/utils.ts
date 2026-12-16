@@ -1,3 +1,18 @@
+import type { Group } from '@/api/group';
+
+// groupHealthyCount 统计分组内可用成员数，口径与卡片「可用 X/Y」一致：
+// 渠道与凭据均启用，且最近探测未判死（判死结论过期后仍不算可用）。
+export function groupHealthyCount(group: Group): number {
+    return (group.items ?? []).filter(
+        (item) => item.available && !item.probe_blocking && item.probe_status !== 'dead',
+    ).length;
+}
+
+// isGroupUnavailable 判断分组是否为不可用分组（没有可用成员）：界面置底禁用、/v1/models 与 API Key 候选不再列出。
+export function isGroupUnavailable(group: Group): boolean {
+    return groupHealthyCount(group) === 0;
+}
+
 export function normalizeKey(value: string) {
     return value.trim().toLowerCase();
 }

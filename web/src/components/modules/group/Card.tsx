@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { SelectedMember } from './ItemList';
 import { MemberList } from './ItemList';
 import { GroupEditor, type GroupEditorValues } from './Editor';
-import { channelOrderOf } from './utils';
+import { channelOrderOf, groupHealthyCount } from './utils';
 import { useGroupTest } from './useGroupTest';
 import { ProbeHistoryDialog } from './ProbeHistoryDialog';
 import { useDeadlineClock } from './useDeadlineClock';
@@ -260,10 +260,10 @@ export const GroupCard = memo(function GroupCard({ group, isList = false }: { gr
     //   ③ 已禁用凭据。
     // 三类都留在 tooltip 里逐条说清, 不混进这一个数字——"这组现在有几个真能顶"才是这列要回答的。
     const items = group.items || [];
-    const healthyItems = items.filter(
-        (item) => item.available && !item.probe_blocking && item.probe_status !== 'dead',
-    );
-    const availableCount = healthyItems.length;
+    // 口径与后端 GroupListModel 的过滤条件一致, 见 utils.groupHealthyCount。
+    const availableCount = groupHealthyCount(group);
+    // 无可用成员的分组按不可用处理: 置底、禁用样式, 列表形态下不可展开(仍可通过操作按钮编辑/删除来修复)。
+    const groupDisabled = availableCount === 0;
     const deadTriedCount = items.filter(
         (item) => item.available && !item.probe_blocking && item.probe_status === 'dead',
     ).length;
@@ -389,31 +389,46 @@ export const GroupCard = memo(function GroupCard({ group, isList = false }: { gr
     if (isList) {
         const expandHeight = Math.min(420, Math.max(140, memberCount * 50 + 20));
         return (
-            <article className="rounded-2xl border border-border bg-card text-card-foreground">
+            <article className={cn(
+                'rounded-2xl border border-border bg-card text-card-foreground',
+                // 与禁用成员同款禁用样式：降位灰化，看得出它当前不参与选路。
+                groupDisabled && 'opacity-60 grayscale',
+            )}>
                 {/* 名称吃满剩余宽度, 模式与可用数用固定宽度贴右: 一列扫下去, 徽标和数字各自成列,
                     不会因为分组名长短不同而左右漂移。 */}
                 {/* 整行都是展开热区, 箭头只是指示器: 一行 40px 高、目标是"看这个分组的成员",
                     只在 24px 的箭头上才能点中太小了。行内的操作按钮各自阻止冒泡, 不会误触展开。 */}
                 <header
-                    onClick={() => setExpanded((value) => !value)}
+                    onClick={() => {
+                        // 禁用分组不可展开: 行头不再是展开热区, 编辑/删除仍走操作按钮。
+                        if (!groupDisabled) setExpanded((value) => !value);
+                    }}
                     onKeyDown={(event) => {
                         // 只在行自身获得焦点时响应, 内部按钮的 Enter 交给按钮自己处理。
-                        if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                        if (groupDisabled || event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
                         event.preventDefault();
                         setExpanded((value) => !value);
                     }}
-                    role="button"
-                    tabIndex={0}
-                    aria-expanded={expanded}
-                    aria-label={expanded ? t('card.collapse') : t('card.expand')}
-                    className="relative flex cursor-pointer items-center gap-2 px-3 py-2 transition-colors hover:bg-muted/40"
+                    role={groupDisabled ? undefined : 'button'}
+                    tabIndex={groupDisabled ? undefined : 0}
+                    aria-disabled={groupDisabled || undefined}
+                    aria-expanded={groupDisabled ? undefined : expanded}
+                    aria-label={groupDisabled ? undefined : expanded ? t('card.collapse') : t('card.expand')}
+                    className={cn(
+                        'relative flex items-center gap-2 px-3 py-2 transition-colors',
+                        groupDisabled ? 'cursor-default' : 'cursor-pointer hover:bg-muted/40',
+                    )}
                 >
-                    <ChevronRight
-                        className={cn(
-                            'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
-                            expanded && 'rotate-90',
-                        )}
-                    />
+                    {groupDisabled ? (
+                        <span aria-hidden="true" className="size-4 shrink-0" />
+                    ) : (
+                        <ChevronRight
+                            className={cn(
+                                'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                                expanded && 'rotate-90',
+                            )}
+                        />
+                    )}
                     <h3 className="min-w-0 flex-1 truncate text-[15px] font-bold" title={group.name}>
                         {group.name}
                     </h3>
@@ -490,7 +505,10 @@ export const GroupCard = memo(function GroupCard({ group, isList = false }: { gr
     }
 
     return (
-        <article className="flex flex-col rounded-3xl border border-border bg-card text-card-foreground p-4">
+        <article className={cn(
+            'flex flex-col rounded-3xl border border-border bg-card text-card-foreground p-4',
+            groupDisabled && 'opacity-60 grayscale',
+        )}>
             <header className="flex items-start justify-between mb-3 relative overflow-visible rounded-xl -mx-1 px-1 -my-1 py-1">
                 <div className="relative flex-1 mr-2 min-w-0 group/title">
                     <Tooltip>
