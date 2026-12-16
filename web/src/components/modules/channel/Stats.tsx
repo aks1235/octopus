@@ -559,49 +559,48 @@ export function ChannelStats({ channel, onEdit }: {
                             {modelStats.slice(0, 5).map((model) => (
                                 <li
                                     key={model.id}
-                                    className="grid gap-2 rounded-2xl border bg-card p-3 @md/stats:grid-cols-[minmax(0,1fr)_auto] @md/stats:items-center @md/stats:gap-4"
+                                    className="flex flex-col rounded-2xl border bg-card p-3"
                                 >
-                                    <div className="min-w-0 space-y-1.5">
-                                        <span className="block truncate text-sm font-medium text-card-foreground">{model.name}</span>
-                                        <div className="flex items-center gap-2">
-                                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                                                <div className="h-full rounded-full bg-primary" style={{ width: `${model.share}%` }} />
-                                            </div>
-                                            <span className="w-8 shrink-0 text-right text-[10px] tabular-nums text-muted-foreground">
-                                                {model.share.toFixed(0)}%
-                                            </span>
-                                        </div>
+                                    {/* 模型名独占一行: 指标多时不再被固定宽度的数值区挤成省略号。 */}
+                                    <div className="flex min-w-0 items-center gap-2">
+                                        <span className="truncate text-sm font-medium text-card-foreground" title={model.name}>{model.name}</span>
+                                        <span className="ml-auto shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                                            {model.share.toFixed(0)}%
+                                        </span>
                                     </div>
-
-                                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums @md/stats:w-96 @md/stats:grid-cols-7 @md/stats:gap-x-2">
-                                        <div className="flex items-center gap-1">
+                                    <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+                                        <div className="h-full rounded-full bg-primary" style={{ width: `${model.share}%` }} />
+                                    </div>
+                                    {/* 指标行允许换行: 窄屏下自动折成两行完整展示, 不截断也不撑出卡片。 */}
+                                    <div className="mt-auto flex flex-wrap items-center gap-x-3.5 gap-y-1 pt-2 text-xs tabular-nums">
+                                        <span className="flex items-center gap-1">
                                             <MessageSquare className="size-3.5 shrink-0 text-chart-1" />
                                             <MetricValue metric={model.count} />
-                                        </div>
-                                        <div className="flex items-center gap-1">
+                                        </span>
+                                        <span className="flex items-center gap-1">
                                             <CheckCircle2 className="size-3.5 shrink-0 text-accent" />
                                             <span>{model.rate.toFixed(0)}%</span>
-                                        </div>
-                                        <div className="flex items-center gap-1">
+                                        </span>
+                                        <span className="flex items-center gap-1">
                                             <FileText className="size-3.5 shrink-0 text-chart-3" />
                                             <MetricValue metric={model.tokens} />
-                                        </div>
-                                        <div className="flex items-center gap-1">
+                                        </span>
+                                        <span className="flex items-center gap-1">
                                             <DollarSign className="size-3.5 shrink-0 text-chart-5" />
                                             <MetricValue metric={model.cost} />
-                                        </div>
-                                        <div className="flex items-center gap-1">
+                                        </span>
+                                        <span className="flex items-center gap-1">
                                             <Database className="size-3.5 shrink-0 text-chart-2" />
                                             <span>{rateText(model.cacheRate)}</span>
-                                        </div>
-                                        <div className="flex items-center gap-1">
+                                        </span>
+                                        <span className="flex items-center gap-1">
                                             <Timer className="size-3.5 shrink-0 text-chart-4" />
                                             <AverageValue metric={model.avgFirstToken} samples={model.firstTokenSamples} />
-                                        </div>
-                                        <div className="flex items-center gap-1">
+                                        </span>
+                                        <span className="flex items-center gap-1">
                                             <Gauge className="size-3.5 shrink-0 text-chart-4" />
                                             <SpeedValue metrics={model.metrics} />
-                                        </div>
+                                        </span>
                                     </div>
                                 </li>
                             ))}
