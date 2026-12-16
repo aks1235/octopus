@@ -90,6 +90,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			rejectRequest(c, inbound, errors.New("model not found"))
 			return
 		}
+		// 分组存在但没有可用成员(与界面卡片「可用 X/Y」同口径, 计数为 0)时按同样方式立刻拒绝:
+		// 与 /v1/models 的隐藏口径一致, 客户端拿不到模型名也不会挂起等待到超时。
+		// 请求进行中成员才被停用的仍走下方循环的既有等待语义, 此处只拦入口。
+		if op.GroupHealthyMemberCount(group) == 0 {
+			rejectRequest(c, inbound, errors.New("model not found"))
+			return
+		}
 
 		// 登记进程内请求状态, 返回的记录是后续全部状态写入和前端可视化推送的入口。
 		// 客户端识别与思考等级在创建时一次定稿: 两值全轮不变, 状态流与落库日志共用。
@@ -371,6 +378,10 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				metrics.RequestSuccess = 1
 				metrics.DurationSum = roundWaitTime // 非流式响应已完整取得, 本轮等待即总耗时。
 				metrics.DurationCount = 1
+				if roundWaitTime > 0 && metrics.OutputToken > 0 {
+					metrics.SpeedDurationSum = roundWaitTime
+					metrics.SpeedOutputToken = metrics.OutputToken
+				}
 				_ = op.ChannelStatsUpdate(channel.ID, metrics)
 				_ = op.ChannelModelStatsUpdate(channelModel.ID, metrics)
 				_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
@@ -486,8 +497,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			if err == nil {
 				metrics.RequestSuccess = 1
 				// 总耗时到流结束才算得出来; 首字只用本轮首帧等待, 非流式没有首字可言。
-				metrics.DurationSum = time.Since(roundStartedAt).Milliseconds()
+				durationMs := time.Since(roundStartedAt).Milliseconds()
+				metrics.DurationSum = durationMs
 				metrics.DurationCount = 1
+				if durationMs > 0 && metrics.OutputToken > 0 {
+					metrics.SpeedDurationSum = durationMs
+					metrics.SpeedOutputToken = metrics.OutputToken
+				}
 				if metadata.Streaming && roundWaitTime > 0 {
 					metrics.FtutSum = roundWaitTime
 					metrics.FtutCount = 1

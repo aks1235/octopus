@@ -18,6 +18,9 @@ export interface StatsMetrics {
     // 延时只统计成功样本: 总耗时与流式首字各记一份累计值和样本数, 老响应缺省按 0 处理。
     duration_sum?: number;
     duration_count?: number;
+    // 输出速度单独成对累计: 只含成功且有输出词元的请求, 与历史全量 output_token / duration_sum 解耦。
+    speed_duration_sum?: number;
+    speed_output_token?: number;
     ftut_sum?: number;
     ftut_count?: number;
     request_success: number;
@@ -37,6 +40,8 @@ export interface StatsMetricsFormatted {
     avg_duration: ReturnType<typeof formatTime>;
     avg_first_token: ReturnType<typeof formatTime>;
     output_speed: ReturnType<typeof formatRate>;
+    speed_duration_sum: ReturnType<typeof formatCount>;
+    speed_output_token: ReturnType<typeof formatCount>;
     duration_samples: number;
     first_token_samples: number;
     request_success: ReturnType<typeof formatCount>;
@@ -55,6 +60,8 @@ export function formatStatsMetrics(metrics: StatsMetrics): StatsMetricsFormatted
     const cacheWrite = metrics.cache_write_token ?? 0;
     const durationSum = metrics.duration_sum ?? 0;
     const durationCount = metrics.duration_count ?? 0;
+    const speedDurationSum = metrics.speed_duration_sum ?? 0;
+    const speedOutputToken = metrics.speed_output_token ?? 0;
     const ftutSum = metrics.ftut_sum ?? 0;
     const ftutCount = metrics.ftut_count ?? 0;
     return {
@@ -71,8 +78,10 @@ export function formatStatsMetrics(metrics: StatsMetrics): StatsMetricsFormatted
         // 无样本时均值为 0 占位, 界面按 *_samples===0 显示 "—", 不冒充 0ms。
         avg_duration: formatTime(durationCount > 0 ? durationSum / durationCount : 0),
         avg_first_token: formatTime(ftutCount > 0 ? ftutSum / ftutCount : 0),
-        // 输出速度 = 成功样本输出 token 合计 / 总耗时(秒), 含首字等待, 按耗时加权而非均值平均。
-        output_speed: formatRate(durationSum > 0 ? metrics.output_token / (durationSum / 1000) : 0),
+        // 输出速度 = 速度样本自己的输出词元 / 速度样本总耗时(秒), 含首字等待; 分子分母同批, 不含历史旧量或失败请求。
+        output_speed: formatRate(speedDurationSum > 0 && speedOutputToken > 0 ? speedOutputToken / (speedDurationSum / 1000) : 0),
+        speed_duration_sum: formatCount(speedDurationSum),
+        speed_output_token: formatCount(speedOutputToken),
         duration_samples: durationCount,
         first_token_samples: ftutCount,
         request_success: formatCount(metrics.request_success),

@@ -536,7 +536,7 @@ func TestStatsSaveDB_carriesLatencyMetrics(t *testing.T) {
 	}
 
 	metrics := model.StatsMetrics{
-		OutputToken: 200, DurationSum: 3000, DurationCount: 2, FtutSum: 500, FtutCount: 1, RequestSuccess: 2,
+		OutputToken: 200, DurationSum: 3000, DurationCount: 2, SpeedDurationSum: 3000, SpeedOutputToken: 180, FtutSum: 500, FtutCount: 1, RequestSuccess: 2,
 	}
 	if err := StatsTotalUpdate(metrics); err != nil {
 		t.Fatalf("StatsTotalUpdate: %v", err)
@@ -559,9 +559,9 @@ func TestStatsSaveDB_carriesLatencyMetrics(t *testing.T) {
 
 	assertLatency := func(name string, got model.StatsMetrics) {
 		t.Helper()
-		if got.DurationSum != 3000 || got.DurationCount != 2 || got.FtutSum != 500 || got.FtutCount != 1 {
-			t.Fatalf("%s latency = sum=%d count=%d ftut=%d/%d, want 3000/2 500/1",
-				name, got.DurationSum, got.DurationCount, got.FtutSum, got.FtutCount)
+		if got.DurationSum != 3000 || got.DurationCount != 2 || got.SpeedDurationSum != 3000 || got.SpeedOutputToken != 180 || got.FtutSum != 500 || got.FtutCount != 1 {
+			t.Fatalf("%s latency = sum=%d count=%d speed=%d/%d ftut=%d/%d, want 3000/2 3000/180 500/1",
+				name, got.DurationSum, got.DurationCount, got.SpeedDurationSum, got.SpeedOutputToken, got.FtutSum, got.FtutCount)
 		}
 	}
 
@@ -602,11 +602,11 @@ func TestStatsDailyRankFold_latencyMetrics(t *testing.T) {
 	streaming := true
 	logs := []model.RelayLog{
 		{ID: 101, Time: day.Unix(), ChannelId: 7, ChannelName: "ch-lat", RequestModelName: "m-lat",
-			UseTime: 1000, Ftut: 200, Streaming: &streaming, Status: "success"},
+			UseTime: 1000, OutputTokens: 50, Ftut: 200, Streaming: &streaming, Status: "success"},
 		{ID: 102, Time: day.Add(time.Minute).Unix(), ChannelId: 7, ChannelName: "ch-lat", RequestModelName: "m-lat",
-			UseTime: 3000, Streaming: &streaming, Status: "failed", Error: "upstream timeout"},
+			UseTime: 3000, OutputTokens: 999, Streaming: &streaming, Status: "failed", Error: "upstream timeout"},
 		{ID: 103, Time: day.Add(2 * time.Minute).Unix(), ChannelId: 7, ChannelName: "ch-lat", RequestModelName: "m-lat",
-			UseTime: 500, Ftut: 100, Streaming: &streaming, Status: "success"},
+			UseTime: 500, OutputTokens: 70, Ftut: 100, Streaming: &streaming, Status: "success"},
 	}
 	if err := db.GetDB().Create(&logs).Error; err != nil {
 		t.Fatalf("seed relay logs: %v", err)
@@ -623,9 +623,9 @@ func TestStatsDailyRankFold_latencyMetrics(t *testing.T) {
 		t.Fatalf("channel daily rows = %d, want 1", len(channelRows))
 	}
 	got := channelRows[0]
-	if got.DurationSum != 1500 || got.DurationCount != 2 || got.FtutSum != 300 || got.FtutCount != 2 {
-		t.Fatalf("channel daily latency = sum=%d count=%d ftut=%d/%d, want 1500/2 300/2",
-			got.DurationSum, got.DurationCount, got.FtutSum, got.FtutCount)
+	if got.DurationSum != 1500 || got.DurationCount != 2 || got.SpeedDurationSum != 1500 || got.SpeedOutputToken != 120 || got.FtutSum != 300 || got.FtutCount != 2 {
+		t.Fatalf("channel daily latency = sum=%d count=%d speed=%d/%d ftut=%d/%d, want 1500/2 1500/120 300/2",
+			got.DurationSum, got.DurationCount, got.SpeedDurationSum, got.SpeedOutputToken, got.FtutSum, got.FtutCount)
 	}
 	if got.RequestSuccess != 2 || got.RequestFailed != 1 {
 		t.Fatalf("channel daily requests = %d/%d, want 2/1", got.RequestSuccess, got.RequestFailed)
@@ -639,8 +639,8 @@ func TestStatsDailyRankFold_latencyMetrics(t *testing.T) {
 		t.Fatalf("model daily rows = %d, want 1", len(modelRows))
 	}
 	gm := modelRows[0]
-	if gm.DurationSum != 1500 || gm.DurationCount != 2 || gm.FtutSum != 300 || gm.FtutCount != 2 {
-		t.Fatalf("model daily latency = sum=%d count=%d ftut=%d/%d, want 1500/2 300/2",
-			gm.DurationSum, gm.DurationCount, gm.FtutSum, gm.FtutCount)
+	if gm.DurationSum != 1500 || gm.DurationCount != 2 || gm.SpeedDurationSum != 1500 || gm.SpeedOutputToken != 120 || gm.FtutSum != 300 || gm.FtutCount != 2 {
+		t.Fatalf("model daily latency = sum=%d count=%d speed=%d/%d ftut=%d/%d, want 1500/2 1500/120 300/2",
+			gm.DurationSum, gm.DurationCount, gm.SpeedDurationSum, gm.SpeedOutputToken, gm.FtutSum, gm.FtutCount)
 	}
 }

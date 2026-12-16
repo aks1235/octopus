@@ -64,7 +64,7 @@ function AverageValue({ metric, samples }: { metric: FormattedMetric; samples: n
 
 // SpeedValue 渲染平均输出速度: 需要成功耗时样本与输出 token 两者都有才显示。
 function SpeedValue({ metrics }: { metrics: StatsMetricsFormatted }) {
-    if (metrics.duration_samples <= 0 || metrics.output_token.raw <= 0) {
+    if (metrics.speed_duration_sum.raw <= 0 || metrics.speed_output_token.raw <= 0) {
         return <span className="text-muted-foreground">—</span>;
     }
     return <MetricValue metric={metrics.output_speed} />;

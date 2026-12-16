@@ -85,14 +85,14 @@ export function Total() {
     const avgFirstToken = stats && stats.first_token_samples > 0
         ? `${stats.avg_first_token.formatted.value} ${stats.avg_first_token.formatted.unit}`
         : '—';
-    const outputSpeed = stats && stats.duration_samples > 0 && stats.output_token.raw > 0
+    const outputSpeed = stats && stats.speed_duration_sum.raw > 0 && stats.speed_output_token.raw > 0
         ? `${stats.output_speed.formatted.value} ${stats.output_speed.formatted.unit}`
         : '—';
     // 今日卡片同样展示当天延时: 无样本显示占位符。
     const todayAvgFirstToken = today && today.first_token_samples > 0
         ? `${today.avg_first_token.formatted.value} ${today.avg_first_token.formatted.unit}`
         : '—';
-    const todayOutputSpeed = today && today.duration_samples > 0 && today.output_token.raw > 0
+    const todayOutputSpeed = today && today.speed_duration_sum.raw > 0 && today.speed_output_token.raw > 0
         ? `${today.output_speed.formatted.value} ${today.output_speed.formatted.unit}`
         : '—';
     // 成本构成: 输入/输出各占总费用的比例, 与主指标「每百万词元」互补。

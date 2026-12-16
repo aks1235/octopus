@@ -11,12 +11,16 @@ type StatsMetrics struct {
 	OutputCost      float64 `json:"output_cost" gorm:"type:real"`
 	WaitTime        int64   `json:"wait_time" gorm:"bigint"` // 累计等待耗时(毫秒); 渠道维度为各轮首帧等待之和。
 	// 延时统计只用成功样本: 失败/取消的耗时不能代表渠道正常响应速度, 单独由成功率体现。
-	DurationSum    int64 `json:"duration_sum" gorm:"bigint"`   // 成功请求总耗时累计(毫秒), 平均耗时 = DurationSum / DurationCount。
-	DurationCount  int64 `json:"duration_count" gorm:"bigint"` // 成功请求总耗时样本数; 0 表示暂无样本。
-	FtutSum        int64 `json:"ftut_sum" gorm:"bigint"`       // 成功流式请求首字耗时累计(毫秒), 平均首字 = FtutSum / FtutCount。
-	FtutCount      int64 `json:"ftut_count" gorm:"bigint"`     // 成功流式请求首字样本数; 0 表示暂无样本。
-	RequestSuccess int64 `json:"request_success" gorm:"bigint"`
-	RequestFailed  int64 `json:"request_failed" gorm:"bigint"`
+	DurationSum   int64 `json:"duration_sum" gorm:"bigint"`   // 成功请求总耗时累计(毫秒), 平均耗时 = DurationSum / DurationCount。
+	DurationCount int64 `json:"duration_count" gorm:"bigint"` // 成功请求总耗时样本数; 0 表示暂无样本。
+	// 输出速度单独成对累计: SpeedDurationSum/SpeedOutputToken 只记成功且带输出词元的请求,
+	// 与 DurationSum 解耦, 避免历史全量 OutputToken 或旧耗时样本混进速度的分子分母。
+	SpeedDurationSum int64 `json:"speed_duration_sum" gorm:"bigint"` // 输出速度样本耗时累计(毫秒)。
+	SpeedOutputToken int64 `json:"speed_output_token" gorm:"bigint"` // 输出速度样本输出词元累计, 速度 = SpeedOutputToken / (SpeedDurationSum / 1000)。
+	FtutSum          int64 `json:"ftut_sum" gorm:"bigint"`           // 成功流式请求首字耗时累计(毫秒), 平均首字 = FtutSum / FtutCount。
+	FtutCount        int64 `json:"ftut_count" gorm:"bigint"`         // 成功流式请求首字样本数; 0 表示暂无样本。
+	RequestSuccess   int64 `json:"request_success" gorm:"bigint"`
+	RequestFailed    int64 `json:"request_failed" gorm:"bigint"`
 }
 
 type StatsTotal struct {
@@ -70,6 +74,8 @@ func (s *StatsMetrics) Add(delta StatsMetrics) {
 	s.WaitTime += delta.WaitTime
 	s.DurationSum += delta.DurationSum
 	s.DurationCount += delta.DurationCount
+	s.SpeedDurationSum += delta.SpeedDurationSum
+	s.SpeedOutputToken += delta.SpeedOutputToken
 	s.FtutSum += delta.FtutSum
 	s.FtutCount += delta.FtutCount
 	s.RequestSuccess += delta.RequestSuccess

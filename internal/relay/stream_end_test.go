@@ -250,4 +250,7 @@ func TestForward_channelStatsRecordLatency(t *testing.T) {
 	if channel.DurationSum <= channel.FtutSum {
 		t.Fatalf("channel duration_sum=%d <= ftut_sum=%d, want total duration includes generation", channel.DurationSum, channel.FtutSum)
 	}
+	if channel.SpeedOutputToken != 5 || channel.SpeedDurationSum != channel.DurationSum {
+		t.Fatalf("channel speed sample = tokens=%d dur=%d, want 5/%d", channel.SpeedOutputToken, channel.SpeedDurationSum, channel.DurationSum)
+	}
 }

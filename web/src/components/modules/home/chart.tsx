@@ -212,8 +212,8 @@ export function StatsChart() {
         let tokens = 0;
         let ftutSum = 0;
         let ftutCount = 0;
-        let durationSum = 0;
-        let outputTokens = 0;
+        let speedDurationSum = 0;
+        let speedTokens = 0;
         for (const item of source) {
             const { stat } = item;
             requests += stat.request_count.raw;
@@ -221,8 +221,8 @@ export function StatsChart() {
             tokens += stat.total_token.raw;
             ftutCount += stat.first_token_samples;
             ftutSum += stat.avg_first_token.raw * stat.first_token_samples;
-            durationSum += stat.avg_duration.raw * stat.duration_samples;
-            outputTokens += stat.output_token.raw;
+            speedDurationSum += stat.speed_duration_sum.raw;
+            speedTokens += stat.speed_output_token.raw;
         }
         const empty = { raw: 0, formatted: { value: '—', unit: '' } };
         return [
@@ -232,7 +232,7 @@ export function StatsChart() {
             { label: t('avgFirstToken'), metric: ftutCount > 0 ? formatTime(ftutSum / ftutCount) : empty },
             {
                 label: t('outputSpeed'),
-                metric: durationSum > 0 && outputTokens > 0 ? formatRate(outputTokens / (durationSum / 1000)) : empty,
+                metric: speedDurationSum > 0 && speedTokens > 0 ? formatRate(speedTokens / (speedDurationSum / 1000)) : empty,
             },
         ];
     }, [source, t]);
