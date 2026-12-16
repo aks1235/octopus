@@ -78,7 +78,8 @@ export function formatStatsMetrics(metrics: StatsMetrics): StatsMetricsFormatted
         // 无样本时均值为 0 占位, 界面按 *_samples===0 显示 "—", 不冒充 0ms。
         avg_duration: formatTime(durationCount > 0 ? durationSum / durationCount : 0),
         avg_first_token: formatTime(ftutCount > 0 ? ftutSum / ftutCount : 0),
-        // 输出速度 = 速度样本自己的输出词元 / 速度样本总耗时(秒), 含首字等待; 分子分母同批, 不含历史旧量或失败请求。
+        // 输出速度 = 速度样本自己的输出词元 / 速度样本生成耗时(秒), 与单条日志同口径: 流式扣首字等待, 非流式用总耗时。
+        // 分子分母同批, 不含历史旧量或失败请求。
         output_speed: formatRate(speedDurationSum > 0 && speedOutputToken > 0 ? speedOutputToken / (speedDurationSum / 1000) : 0),
         speed_duration_sum: formatCount(speedDurationSum),
         speed_output_token: formatCount(speedOutputToken),

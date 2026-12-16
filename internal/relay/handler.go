@@ -501,7 +501,7 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				metrics.DurationSum = durationMs
 				metrics.DurationCount = 1
 				if durationMs > 0 && metrics.OutputToken > 0 {
-					metrics.SpeedDurationSum = durationMs
+					metrics.SpeedDurationSum = speedGenerationMs(durationMs, roundWaitTime, metadata.Streaming)
 					metrics.SpeedOutputToken = metrics.OutputToken
 				}
 				if metadata.Streaming && roundWaitTime > 0 {

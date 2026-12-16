@@ -237,6 +237,19 @@ func firstTokenElapsedMs(startedAt, firstValidAt time.Time) int {
 	return int(firstValidAt.Sub(startedAt).Milliseconds())
 }
 
+// speedGenerationMs 计算输出速度的生成窗口耗时(毫秒): 流式扣掉首帧等待, 与单条日志 outputSpeed 同口径;
+// 非流式没有首字时刻, 用总耗时。生成窗口不足总耗时 10%(首字不可信或上游缓冲整包下发)也退回总耗时, 避免速率虚高。
+func speedGenerationMs(durationMs, firstTokenMs int64, streaming bool) int64 {
+	if !streaming || firstTokenMs <= 0 {
+		return durationMs
+	}
+	generationMs := durationMs - firstTokenMs
+	if generationMs < durationMs/10 {
+		return durationMs
+	}
+	return generationMs
+}
+
 // addPhaseChars 把一次流事件的相位与增量字符数入账, 并按节流间隔发布当前相位的速度快照 (R1/R2)。
 // phase 非空时按事件相位切换(见 markPhaseLocked), 切换即重置字符量与计时起点, 使思考→正文重新计时;
 // count 为该事件携带的增量字符数, 由事件解析搭车得出(见 parseStreamEvent): 思考增量计思考字符, 正文增量计正文
@@ -353,7 +366,7 @@ func (r *RequestState) finishLocked(usage *llm.Usage) {
 		metrics.DurationSum = durationMs
 		metrics.DurationCount = 1
 		if durationMs > 0 && metrics.OutputToken > 0 {
-			metrics.SpeedDurationSum = durationMs
+			metrics.SpeedDurationSum = speedGenerationMs(durationMs, int64(r.FirstTokenMs), r.Streaming)
 			metrics.SpeedOutputToken = metrics.OutputToken
 		}
 		if r.Streaming && r.FirstTokenMs > 0 {

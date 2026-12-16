@@ -250,7 +250,13 @@ func TestForward_channelStatsRecordLatency(t *testing.T) {
 	if channel.DurationSum <= channel.FtutSum {
 		t.Fatalf("channel duration_sum=%d <= ftut_sum=%d, want total duration includes generation", channel.DurationSum, channel.FtutSum)
 	}
-	if channel.SpeedOutputToken != 5 || channel.SpeedDurationSum != channel.DurationSum {
-		t.Fatalf("channel speed sample = tokens=%d dur=%d, want 5/%d", channel.SpeedOutputToken, channel.SpeedDurationSum, channel.DurationSum)
+	// 速度样本的耗时是生成窗口(总耗时扣首字等待), 与单条日志口径一致; 首字占比过小时回退总耗时。
+	wantSpeedDuration := channel.DurationSum - channel.FtutSum
+	if wantSpeedDuration < channel.DurationSum/10 {
+		wantSpeedDuration = channel.DurationSum
+	}
+	if channel.SpeedOutputToken != 5 || channel.SpeedDurationSum != wantSpeedDuration {
+		t.Fatalf("channel speed sample = tokens=%d dur=%d, want 5/%d (total=%d ftut=%d)",
+			channel.SpeedOutputToken, channel.SpeedDurationSum, wantSpeedDuration, channel.DurationSum, channel.FtutSum)
 	}
 }

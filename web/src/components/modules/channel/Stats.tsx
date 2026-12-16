@@ -319,7 +319,7 @@ export function ChannelStats({ channel, onEdit }: {
             icon: <Timer className="size-3.5 text-primary" />,
             label: t('avgFirstToken'),
             value: <AverageValue metric={metrics.avg_first_token} samples={metrics.first_token_samples} />,
-            // 总耗时受输出长度影响, 只作为附加信息; 输出速度已按总耗时加权, 方便横向比较。
+            // 总耗时受输出长度影响, 只作为附加信息; 输出速度按生成耗时加权(流式扣首字等待), 方便横向比较。
             sub: (
                 <>
                     <span className="whitespace-nowrap">
