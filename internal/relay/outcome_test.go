@@ -61,8 +61,8 @@ func TestGrantOutcome_rollsWindow(t *testing.T) {
 	if outcome.count != outcomeWindow {
 		t.Fatalf("count = %d, want %d", outcome.count, outcomeWindow)
 	}
-	if got := outcome.rate(); !almostEqual(got, 17.0/18.0) {
-		t.Fatalf("满窗全失败 rate() = %v, want %v", got, 17.0/18.0)
+	if got := outcome.rate(); !almostEqual(got, 33.0/34.0) {
+		t.Fatalf("满窗全失败 rate() = %v, want %v", got, 33.0/34.0)
 	}
 
 	// 再记一次成功: 挤掉最旧的一个失败, 成功率仍远未恢复。
@@ -70,8 +70,8 @@ func TestGrantOutcome_rollsWindow(t *testing.T) {
 	if outcome.count != outcomeWindow {
 		t.Fatalf("滚动后 count = %d, want %d", outcome.count, outcomeWindow)
 	}
-	if got := outcome.rate(); !almostEqual(got, 16.0/18.0) {
-		t.Fatalf("滚动一次 rate() = %v, want %v", got, 16.0/18.0)
+	if got := outcome.rate(); !almostEqual(got, 32.0/34.0) {
+		t.Fatalf("滚动一次 rate() = %v, want %v", got, 32.0/34.0)
 	}
 }
 
@@ -200,7 +200,7 @@ func TestOrderByOutcome_warmsUpNewMembers(t *testing.T) {
 		{ID: 2, ChannelGrantID: 402},
 	}
 	for i := 0; i < outcomeWindow; i++ {
-		RecordGrantOutcome(401, false) // 满窗全成功, 失败率 1/18
+		RecordGrantOutcome(401, false) // 满窗全成功, 失败率 1/34
 	}
 	RecordGrantOutcome(402, false) // 只跑过一次: 失败率 1/3, 但样本不足
 
@@ -208,7 +208,7 @@ func TestOrderByOutcome_warmsUpNewMembers(t *testing.T) {
 		t.Fatalf("样本不足的成员应先试跑, 实际顺序 %v", idsOf(got))
 	}
 
-	// 补到预热阈值: 1/5 仍高于 1/18, 回到失败率排序。
+	// 补到预热阈值: 1/5 仍高于 1/34, 回到失败率排序。
 	RecordGrantOutcome(402, false)
 	RecordGrantOutcome(402, false)
 	if got := orderByOutcome(items); got[0].ID != 1 {

@@ -17,8 +17,10 @@ import (
 // outcomeWindow 渠道近期表现的记录容量: 故障转移按这张滚动表算失败率, 把不稳定的成员沉到后面。
 //
 // 为什么用固定窗口而不是累计次数: 累计失败次数是绝对量, 请求量大的成员天然更多,
-// 排序会冤枉它; 固定 16 格里只比比率, 与调用总量无关。
-const outcomeWindow = 16
+// 排序会冤枉它; 固定 32 格里只比比率, 与调用总量无关。
+// 32 而非 16: 实测（2026-12-16 生产数据）16 格会把近 32 次里 7 次失败的成员误当成干净成员,
+// 反而把近 100 次仅 3 次失败的官方渠道挤下去; 32 格能让低频偶发失败不再抢占排头。
+const outcomeWindow = 32
 
 // outcomeWarmup 是参与失败率排序所需的最小样本数。
 //
@@ -36,9 +38,9 @@ const outcomeFlushInterval = 5 * time.Second
 // 低于它的断开更像网络抖动、客户端连接出错或用户手滑, 记到渠道头上会冤枉人。
 const outcomeMinElapsed = 10 * time.Second
 
-// grantOutcome 一个渠道最近 16 次调用的成败: 最低位是最新一次, 1 表示失败。
+// grantOutcome 一个渠道最近 32 次调用的成败: 最低位是最新一次, 1 表示失败。
 type grantOutcome struct {
-	bits  uint16 // 位图, 低位为最新。
+	bits  uint32 // 位图, 低位为最新。
 	count uint8  // 已记录次数, 上限 outcomeWindow。
 	dirty bool   // 自上次落库以来是否有变化。
 }
@@ -61,11 +63,11 @@ func (o *grantOutcome) fails() int {
 	if o == nil || o.count == 0 {
 		return 0
 	}
-	mask := uint16(0xFFFF)
+	mask := uint32(0xFFFFFFFF)
 	if o.count < outcomeWindow {
-		mask = uint16(1)<<o.count - 1
+		mask = uint32(1)<<o.count - 1
 	}
-	return bits.OnesCount16(o.bits & mask)
+	return bits.OnesCount32(o.bits & mask)
 }
 
 // rate 返回拉普拉斯平滑后的失败率: (失败数+1)/(记录数+2)。
@@ -153,9 +155,10 @@ func LoadOutcomes() error {
 			count = outcomeWindow
 		}
 		// 只保留 count 位: 库里可能有旧版本或人工改坏的脏数据, 多出来的位会虚增失败数。
-		bitsValue := uint16(row.Bits & 0xFFFF)
+		// uint32 转换只保留低 32 位, 旧 16 格数据也同样兼容（高位为 0, Count 不变）。
+		bitsValue := uint32(row.Bits)
 		if count < outcomeWindow {
-			bitsValue &= uint16(1)<<count - 1
+			bitsValue &= uint32(1)<<count - 1
 		}
 		outcomes[row.GrantID] = &grantOutcome{bits: bitsValue, count: uint8(count)}
 	}

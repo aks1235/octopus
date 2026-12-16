@@ -7,7 +7,7 @@ package model
 // 写入由 relay 侧定时批量 upsert(默认 5 秒), 崩溃最多丢一个间隔的记录, 不影响选路本身。
 type GrantOutcome struct {
 	GrantID int `json:"grant_id" gorm:"primaryKey;autoIncrement:false"`
-	// Bits 是 16 位失败位图, 低位为最新一次; Count 是已记录次数(0-16), 满窗后按先进先出滚动。
+	// Bits 是 32 位失败位图, 低位为最新一次; Count 是已记录次数(0-32), 满窗后按先进先出滚动。
 	Bits  int `json:"bits" gorm:"not null;default:0"`
 	Count int `json:"count" gorm:"not null;default:0"`
 	// UpdatedAt 记录最后一次快照时间, 便于排查与后续清理长期不用的凭据。
