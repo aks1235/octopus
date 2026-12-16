@@ -369,6 +369,8 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 				metrics := usageMetrics(channelModel.Name, result.usage)
 				metrics.WaitTime = roundWaitTime
 				metrics.RequestSuccess = 1
+				metrics.DurationSum = roundWaitTime // 非流式响应已完整取得, 本轮等待即总耗时。
+				metrics.DurationCount = 1
 				_ = op.ChannelStatsUpdate(channel.ID, metrics)
 				_ = op.ChannelModelStatsUpdate(channelModel.ID, metrics)
 				_ = op.ChannelKeyStatsUpdate(channelKey.ID, metrics)
@@ -483,6 +485,13 @@ func Forward(format llm.APIFormat) gin.HandlerFunc {
 			// 空正文即使赶上客户端断开也要记失败, 否则渠道页的成功率会把这类问题隐藏掉。
 			if err == nil {
 				metrics.RequestSuccess = 1
+				// 总耗时到流结束才算得出来; 首字只用本轮首帧等待, 非流式没有首字可言。
+				metrics.DurationSum = time.Since(roundStartedAt).Milliseconds()
+				metrics.DurationCount = 1
+				if metadata.Streaming && roundWaitTime > 0 {
+					metrics.FtutSum = roundWaitTime
+					metrics.FtutCount = 1
+				}
 			} else if ctx.Err() == nil || emptyAnswerStream {
 				metrics.RequestFailed = 1
 			}

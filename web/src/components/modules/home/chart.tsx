@@ -6,7 +6,7 @@ import { todayDateStr } from '@/api/queries';
 import { useStatsDaily, useStatsHourly, type StatsMetricsFormatted } from '@/api/stats';
 import { ChartContainer, ChartTooltip } from '@/components/ui/chart';
 import { AnimatedNumber } from '@/components/common/AnimatedNumber';
-import { formatCount, formatMoney } from '@/lib/utils';
+import { formatCount, formatMoney, formatRate, formatTime } from '@/lib/utils';
 import { useTheme } from '@/provider/theme';
 import { useHomeViewStore } from './store';
 import { MetricTabs } from './metric-tabs';
@@ -204,11 +204,38 @@ export function StatsChart() {
     // 历史日整段无请求时给空态, 避免一排贴地的零值柱被误读成"当天全天空转"。
     const hasData = source.some((item) => item.stat.request_count.raw > 0);
     const showEmpty = period === '1' && !isToday && !hasData;
-    const summary = [
-        { label: t('totalRequests'), metric: formatCount(source.reduce((sum, item) => sum + item.stat.request_count.raw, 0)) },
-        { label: t('totalCost'), metric: formatMoney(source.reduce((sum, item) => sum + item.stat.total_cost.raw, 0)) },
-        { label: t('totalTokens'), metric: formatCount(source.reduce((sum, item) => sum + item.stat.total_token.raw, 0)) },
-    ];
+    // 周期汇总: 请求/金额/词元之外固定带延时两项(平均首字/输出速度)。
+    // 平均耗时受输出长度影响大, 不在这里展示; 延时按样本数加权汇总, 无样本显示占位符。
+    const summary = useMemo(() => {
+        let requests = 0;
+        let cost = 0;
+        let tokens = 0;
+        let ftutSum = 0;
+        let ftutCount = 0;
+        let durationSum = 0;
+        let outputTokens = 0;
+        for (const item of source) {
+            const { stat } = item;
+            requests += stat.request_count.raw;
+            cost += stat.total_cost.raw;
+            tokens += stat.total_token.raw;
+            ftutCount += stat.first_token_samples;
+            ftutSum += stat.avg_first_token.raw * stat.first_token_samples;
+            durationSum += stat.avg_duration.raw * stat.duration_samples;
+            outputTokens += stat.output_token.raw;
+        }
+        const empty = { raw: 0, formatted: { value: '—', unit: '' } };
+        return [
+            { label: t('totalRequests'), metric: formatCount(requests) },
+            { label: t('totalCost'), metric: formatMoney(cost) },
+            { label: t('totalTokens'), metric: formatCount(tokens) },
+            { label: t('avgFirstToken'), metric: ftutCount > 0 ? formatTime(ftutSum / ftutCount) : empty },
+            {
+                label: t('outputSpeed'),
+                metric: durationSum > 0 && outputTokens > 0 ? formatRate(outputTokens / (durationSum / 1000)) : empty,
+            },
+        ];
+    }, [source, t]);
     const callsColor = cssVar('--foreground');
 
     return (
@@ -227,8 +254,12 @@ export function StatsChart() {
                                 <div>
                                     <div className="text-xs text-muted-foreground">{label}</div>
                                     <div className="text-xl font-semibold">
-                                        <AnimatedNumber value={metric.formatted.value} />
-                                        <span className="ml-0.5 text-sm text-muted-foreground">{metric.formatted.unit}</span>
+                                        {Number.isFinite(Number(metric.formatted.value))
+                                            ? <AnimatedNumber value={metric.formatted.value} />
+                                            : metric.formatted.value}
+                                        {metric.formatted.unit && (
+                                            <span className="ml-0.5 text-sm text-muted-foreground">{metric.formatted.unit}</span>
+                                        )}
                                     </div>
                                 </div>
                             </Fragment>

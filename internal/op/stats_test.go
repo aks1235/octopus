@@ -509,3 +509,138 @@ func TestStatsSaveDB_carriesCacheTokens(t *testing.T) {
 		t.Fatalf("channel input = %d, want 1000", channel.InputToken)
 	}
 }
+
+// TestStatsSaveDB_carriesLatencyMetrics 锁定延时/首字统计随显式落库列持久化:
+// 渠道/渠道模型/凭据三条更新走 Select 列清单, 漏列时重启后均值样本会悄悄消失。
+func TestStatsSaveDB_carriesLatencyMetrics(t *testing.T) {
+	setupStatsTestDB(t)
+	ctx := context.Background()
+
+	if err := db.GetDB().Create(&model.Channel{
+		ID:            1,
+		ChannelConfig: model.ChannelConfig{Name: "ch-latency", BaseURL: "http://upstream"},
+	}).Error; err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	if err := db.GetDB().Create(&model.ChannelModel{ID: 1, ChannelID: 1, Name: "m-latency"}).Error; err != nil {
+		t.Fatalf("create channel model: %v", err)
+	}
+	if err := db.GetDB().Create(&model.ChannelKey{
+		ID: 1, ChannelID: 1,
+		ChannelKeyConfig: model.ChannelKeyConfig{Name: "k-latency", Key: "sk-test", Enabled: true},
+	}).Error; err != nil {
+		t.Fatalf("create channel key: %v", err)
+	}
+	if err := InitCache(); err != nil {
+		t.Fatalf("InitCache() error = %v", err)
+	}
+
+	metrics := model.StatsMetrics{
+		OutputToken: 200, DurationSum: 3000, DurationCount: 2, FtutSum: 500, FtutCount: 1, RequestSuccess: 2,
+	}
+	if err := StatsTotalUpdate(metrics); err != nil {
+		t.Fatalf("StatsTotalUpdate: %v", err)
+	}
+	if err := StatsDailyUpdate(ctx, metrics); err != nil {
+		t.Fatalf("StatsDailyUpdate: %v", err)
+	}
+	if err := ChannelStatsUpdate(1, metrics); err != nil {
+		t.Fatalf("ChannelStatsUpdate: %v", err)
+	}
+	if err := ChannelModelStatsUpdate(1, metrics); err != nil {
+		t.Fatalf("ChannelModelStatsUpdate: %v", err)
+	}
+	if err := ChannelKeyStatsUpdate(1, metrics); err != nil {
+		t.Fatalf("ChannelKeyStatsUpdate: %v", err)
+	}
+	if err := StatsSaveDB(ctx); err != nil {
+		t.Fatalf("StatsSaveDB() error = %v", err)
+	}
+
+	assertLatency := func(name string, got model.StatsMetrics) {
+		t.Helper()
+		if got.DurationSum != 3000 || got.DurationCount != 2 || got.FtutSum != 500 || got.FtutCount != 1 {
+			t.Fatalf("%s latency = sum=%d count=%d ftut=%d/%d, want 3000/2 500/1",
+				name, got.DurationSum, got.DurationCount, got.FtutSum, got.FtutCount)
+		}
+	}
+
+	assertLatency("total", StatsTotalGet().StatsMetrics)
+	daily, err := StatsGetDaily(ctx, at(0, 0).Format("20060102"))
+	if err != nil || len(daily) != 1 {
+		t.Fatalf("StatsGetDaily() = %+v, %v", daily, err)
+	}
+	assertLatency("daily", daily[0].StatsMetrics)
+
+	var channel model.Channel
+	if err := db.GetDB().First(&channel, 1).Error; err != nil {
+		t.Fatalf("load channel: %v", err)
+	}
+	assertLatency("channel", channel.StatsMetrics)
+
+	var channelModel model.ChannelModel
+	if err := db.GetDB().First(&channelModel, 1).Error; err != nil {
+		t.Fatalf("load channel model: %v", err)
+	}
+	assertLatency("channel_model", channelModel.StatsMetrics)
+
+	var channelKey model.ChannelKey
+	if err := db.GetDB().First(&channelKey, 1).Error; err != nil {
+		t.Fatalf("load channel key: %v", err)
+	}
+	assertLatency("channel_key", channelKey.StatsMetrics)
+}
+
+// TestStatsDailyRankFold_latencyMetrics 锁定永久日账折叠也带上延时/首字:
+// 日志清理后历史均值不能变回 0 样本; 失败日志不得进入成功样本。
+func TestStatsDailyRankFold_latencyMetrics(t *testing.T) {
+	setupStatsTestDB(t)
+	ctx := context.Background()
+
+	day := at(5, 10)
+	date := day.Format("20060102")
+	streaming := true
+	logs := []model.RelayLog{
+		{ID: 101, Time: day.Unix(), ChannelId: 7, ChannelName: "ch-lat", RequestModelName: "m-lat",
+			UseTime: 1000, Ftut: 200, Streaming: &streaming, Status: "success"},
+		{ID: 102, Time: day.Add(time.Minute).Unix(), ChannelId: 7, ChannelName: "ch-lat", RequestModelName: "m-lat",
+			UseTime: 3000, Streaming: &streaming, Status: "failed", Error: "upstream timeout"},
+		{ID: 103, Time: day.Add(2 * time.Minute).Unix(), ChannelId: 7, ChannelName: "ch-lat", RequestModelName: "m-lat",
+			UseTime: 500, Ftut: 100, Streaming: &streaming, Status: "success"},
+	}
+	if err := db.GetDB().Create(&logs).Error; err != nil {
+		t.Fatalf("seed relay logs: %v", err)
+	}
+	if err := StatsDailyRankFold(ctx, []string{date}); err != nil {
+		t.Fatalf("StatsDailyRankFold() error = %v", err)
+	}
+
+	var channelRows []model.StatsChannelDaily
+	if err := db.GetDB().Where("date = ?", date).Find(&channelRows).Error; err != nil {
+		t.Fatalf("load channel daily: %v", err)
+	}
+	if len(channelRows) != 1 {
+		t.Fatalf("channel daily rows = %d, want 1", len(channelRows))
+	}
+	got := channelRows[0]
+	if got.DurationSum != 1500 || got.DurationCount != 2 || got.FtutSum != 300 || got.FtutCount != 2 {
+		t.Fatalf("channel daily latency = sum=%d count=%d ftut=%d/%d, want 1500/2 300/2",
+			got.DurationSum, got.DurationCount, got.FtutSum, got.FtutCount)
+	}
+	if got.RequestSuccess != 2 || got.RequestFailed != 1 {
+		t.Fatalf("channel daily requests = %d/%d, want 2/1", got.RequestSuccess, got.RequestFailed)
+	}
+
+	var modelRows []model.StatsModelDaily
+	if err := db.GetDB().Where("date = ?", date).Find(&modelRows).Error; err != nil {
+		t.Fatalf("load model daily: %v", err)
+	}
+	if len(modelRows) != 1 {
+		t.Fatalf("model daily rows = %d, want 1", len(modelRows))
+	}
+	gm := modelRows[0]
+	if gm.DurationSum != 1500 || gm.DurationCount != 2 || gm.FtutSum != 300 || gm.FtutCount != 2 {
+		t.Fatalf("model daily latency = sum=%d count=%d ftut=%d/%d, want 1500/2 300/2",
+			gm.DurationSum, gm.DurationCount, gm.FtutSum, gm.FtutCount)
+	}
+}

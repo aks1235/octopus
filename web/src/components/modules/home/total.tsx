@@ -81,6 +81,24 @@ export function Total() {
         ? (stats.total_cost.raw / stats.total_token.raw * 1e6).toFixed(2)
         : '0.00';
     const todaySuccessRate = today ? percent(today.request_success.raw, today.request_count.raw) : '0.0';
+    // 首页延时口径与渠道统计一致: 无成功样本显示占位符, 不把 0 当成真实均值。
+    const avgFirstToken = stats && stats.first_token_samples > 0
+        ? `${stats.avg_first_token.formatted.value} ${stats.avg_first_token.formatted.unit}`
+        : '—';
+    const outputSpeed = stats && stats.duration_samples > 0 && stats.output_token.raw > 0
+        ? `${stats.output_speed.formatted.value} ${stats.output_speed.formatted.unit}`
+        : '—';
+    // 今日卡片同样展示当天延时: 无样本显示占位符。
+    const todayAvgFirstToken = today && today.first_token_samples > 0
+        ? `${today.avg_first_token.formatted.value} ${today.avg_first_token.formatted.unit}`
+        : '—';
+    const todayOutputSpeed = today && today.duration_samples > 0 && today.output_token.raw > 0
+        ? `${today.output_speed.formatted.value} ${today.output_speed.formatted.unit}`
+        : '—';
+    // 成本构成: 输入/输出各占总费用的比例, 与主指标「每百万词元」互补。
+    const totalCost = stats?.total_cost.raw ?? 0;
+    const inputShare = stats && totalCost > 0 ? `${((stats.input_cost.raw / totalCost) * 100).toFixed(1)}%` : '—';
+    const outputShare = stats && totalCost > 0 ? `${((stats.output_cost.raw / totalCost) * 100).toFixed(1)}%` : '—';
 
     const cards: { title: string; headerIcon: LucideIcon; items: CardMetric[]; hint: CardHint[] }[] = [
         {
@@ -93,6 +111,8 @@ export function Total() {
             hint: [
                 { label: t('success'), value: compact(stats?.request_success.raw ?? 0) },
                 { label: t('failed'), value: compact(stats?.request_failed.raw ?? 0) },
+                { label: t('avgFirstToken'), value: avgFirstToken },
+                { label: t('outputSpeed'), value: outputSpeed },
             ],
         },
         {
@@ -105,6 +125,8 @@ export function Total() {
             hint: [
                 { label: t('cacheRead'), value: compact(stats?.cache_read_token.raw ?? 0) },
                 { label: t('newInput'), value: compact(stats?.new_input_token.raw ?? 0) },
+                { label: t('outputTokens'), value: compact(stats?.output_token.raw ?? 0) },
+                { label: t('cacheWrite'), value: compact(stats?.cache_write_token.raw ?? 0) },
             ],
         },
         {
@@ -117,6 +139,8 @@ export function Total() {
             hint: [
                 { label: t('inputCost'), value: pair(stats?.input_cost) },
                 { label: t('outputCost'), value: pair(stats?.output_cost) },
+                { label: t('inputShare'), value: inputShare },
+                { label: t('outputShare'), value: outputShare },
             ],
         },
         {
@@ -130,6 +154,8 @@ export function Total() {
             hint: [
                 { label: t('totalToken'), value: today ? compact(today.total_token.raw) : '0' },
                 { label: t('successRate'), value: `${todaySuccessRate}%` },
+                { label: t('avgFirstToken'), value: todayAvgFirstToken },
+                { label: t('outputSpeed'), value: todayOutputSpeed },
             ],
         },
     ];
@@ -165,13 +191,13 @@ export function Total() {
                             </div>
                         ))}
 
-                        {/* 副行: 同一件事的另一个侧面(成功/失败、命中/新增、输入/输出构成)。
-                            竖排而不是用中点连成一行: 卡片窄, 横排换行后分隔符会掉到行首。 */}
-                        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+                        {/* 副指标: 四格排成 2x2, 每格名称在上、数值在下。
+                            比竖排四行省一半高度, 卡片不会被拉长; 卡片窄, 两列放得下短名称。 */}
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
                             {card.hint.map((hint) => (
-                                <span key={hint.label} className="flex items-center justify-between gap-2">
-                                    <span className="truncate">{hint.label}</span>
-                                    <span className="shrink-0 text-foreground tabular-nums">{hint.value}</span>
+                                <span key={hint.label} className="flex min-w-0 flex-col">
+                                    <span className="truncate leading-tight text-muted-foreground">{hint.label}</span>
+                                    <span className="min-w-0 break-words leading-tight text-foreground tabular-nums">{hint.value}</span>
                                 </span>
                             ))}
                         </div>

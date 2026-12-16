@@ -1,7 +1,7 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { apiRequest } from './client';
 import { statsDailyQueryOptions, statsHourlyQueryOptions, statsRankDailyQueryOptions, statsTotalQueryOptions, todayDateStr } from './queries';
-import { formatCount, formatMoney, formatTime } from '@/lib/utils';
+import { formatCount, formatMoney, formatRate, formatTime } from '@/lib/utils';
 
 /**
  * 统计数据
@@ -15,6 +15,11 @@ export interface StatsMetrics {
     input_cost: number;
     output_cost: number;
     wait_time: number;
+    // 延时只统计成功样本: 总耗时与流式首字各记一份累计值和样本数, 老响应缺省按 0 处理。
+    duration_sum?: number;
+    duration_count?: number;
+    ftut_sum?: number;
+    ftut_count?: number;
     request_success: number;
     request_failed: number;
 }
@@ -29,6 +34,11 @@ export interface StatsMetricsFormatted {
     input_cost: ReturnType<typeof formatMoney>;
     output_cost: ReturnType<typeof formatMoney>;
     wait_time: ReturnType<typeof formatTime>;
+    avg_duration: ReturnType<typeof formatTime>;
+    avg_first_token: ReturnType<typeof formatTime>;
+    output_speed: ReturnType<typeof formatRate>;
+    duration_samples: number;
+    first_token_samples: number;
     request_success: ReturnType<typeof formatCount>;
     request_failed: ReturnType<typeof formatCount>;
 
@@ -43,6 +53,10 @@ export function formatStatsMetrics(metrics: StatsMetrics): StatsMetricsFormatted
     // 老备份与老版本响应没有缓存两列, 缺省按 0 处理: 此时新增输入等于全部输入, 与升级前口径一致。
     const cacheRead = metrics.cache_read_token ?? 0;
     const cacheWrite = metrics.cache_write_token ?? 0;
+    const durationSum = metrics.duration_sum ?? 0;
+    const durationCount = metrics.duration_count ?? 0;
+    const ftutSum = metrics.ftut_sum ?? 0;
+    const ftutCount = metrics.ftut_count ?? 0;
     return {
         input_token: formatCount(metrics.input_token),
         cache_read_token: formatCount(cacheRead),
@@ -54,6 +68,13 @@ export function formatStatsMetrics(metrics: StatsMetrics): StatsMetricsFormatted
         output_cost: formatMoney(metrics.output_cost),
         total_cost: formatMoney(metrics.input_cost + metrics.output_cost),
         wait_time: formatTime(metrics.wait_time),
+        // 无样本时均值为 0 占位, 界面按 *_samples===0 显示 "—", 不冒充 0ms。
+        avg_duration: formatTime(durationCount > 0 ? durationSum / durationCount : 0),
+        avg_first_token: formatTime(ftutCount > 0 ? ftutSum / ftutCount : 0),
+        // 输出速度 = 成功样本输出 token 合计 / 总耗时(秒), 含首字等待, 按耗时加权而非均值平均。
+        output_speed: formatRate(durationSum > 0 ? metrics.output_token / (durationSum / 1000) : 0),
+        duration_samples: durationCount,
+        first_token_samples: ftutCount,
         request_success: formatCount(metrics.request_success),
         request_failed: formatCount(metrics.request_failed),
         request_count: formatCount(metrics.request_success + metrics.request_failed),

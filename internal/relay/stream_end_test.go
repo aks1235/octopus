@@ -211,3 +211,43 @@ func TestForward_reasoningOnlyStopCountsAsFailure(t *testing.T) {
 		t.Errorf("last attempt = %+v, want failed", logs[0].Attempts)
 	}
 }
+
+// TestForward_channelStatsRecordLatency 验证渠道/模型/凭据统计累计成功样本的耗时与首字:
+// 流式成功要同时记总耗时与首字等待, 供界面算平均首字、平均耗时与输出速度。
+func TestForward_channelStatsRecordLatency(t *testing.T) {
+	setupRelayLogTest(t)
+
+	upstream := func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		// 首包前先等一会: 保证轮询等待 >0ms, 避免本地回环太快把首字取整成 0 被当无样本。
+		time.Sleep(25 * time.Millisecond)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("data: {\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hi\"}}]}\n\n"))
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+		time.Sleep(25 * time.Millisecond)
+		_, _ = w.Write([]byte(
+			"data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n" +
+				"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":5,\"total_tokens\":8}}\n\n" +
+				"data: [DONE]\n\n"))
+		if flusher, ok := w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	}
+
+	logs, channel := serveForwardStream(t, 213, "latency-stats-g", upstream)
+	if len(logs) != 1 || logs[0].Error != "" {
+		t.Fatalf("logs = %+v, want 1 successful log", logs)
+	}
+	if channel.DurationCount != 1 || channel.DurationSum <= 0 {
+		t.Fatalf("channel duration = sum=%d count=%d, want 1 positive sample", channel.DurationSum, channel.DurationCount)
+	}
+	if channel.FtutCount != 1 || channel.FtutSum <= 0 {
+		t.Fatalf("channel ftut = sum=%d count=%d, want 1 positive sample", channel.FtutSum, channel.FtutCount)
+	}
+	if channel.DurationSum <= channel.FtutSum {
+		t.Fatalf("channel duration_sum=%d <= ftut_sum=%d, want total duration includes generation", channel.DurationSum, channel.FtutSum)
+	}
+}

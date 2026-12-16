@@ -175,7 +175,7 @@ func persistStatsSnapshots(
 		}
 		if result := dbConn.Model(&model.Channel{}).
 			Where("id = ?", channel.ID).
-			Select("input_token", "cache_read_token", "cache_write_token", "output_token", "input_cost", "output_cost", "wait_time", "request_success", "request_failed").
+			Select("input_token", "cache_read_token", "cache_write_token", "output_token", "input_cost", "output_cost", "wait_time", "duration_sum", "duration_count", "ftut_sum", "ftut_count", "request_success", "request_failed").
 			Updates(&channel); result.Error != nil {
 			return result.Error
 		}
@@ -188,7 +188,7 @@ func persistStatsSnapshots(
 		}
 		if result := dbConn.Model(&model.ChannelModel{}).
 			Where("id = ?", channelModel.ID).
-			Select("input_token", "cache_read_token", "cache_write_token", "output_token", "input_cost", "output_cost", "wait_time", "request_success", "request_failed").
+			Select("input_token", "cache_read_token", "cache_write_token", "output_token", "input_cost", "output_cost", "wait_time", "duration_sum", "duration_count", "ftut_sum", "ftut_count", "request_success", "request_failed").
 			Updates(&channelModel); result.Error != nil {
 			return result.Error
 		}
@@ -201,7 +201,7 @@ func persistStatsSnapshots(
 		}
 		if result := dbConn.Model(&model.ChannelKey{}).
 			Where("id = ?", channelKey.ID).
-			Select("input_token", "cache_read_token", "cache_write_token", "output_token", "input_cost", "output_cost", "wait_time", "request_success", "request_failed").
+			Select("input_token", "cache_read_token", "cache_write_token", "output_token", "input_cost", "output_cost", "wait_time", "duration_sum", "duration_count", "ftut_sum", "ftut_count", "request_success", "request_failed").
 			Updates(&channelKey); result.Error != nil {
 			return result.Error
 		}
@@ -522,13 +522,17 @@ type StatsDailyRank struct {
 
 // relayLogChannelAgg relay_logs 按渠道聚合的扫描行。
 type relayLogChannelAgg struct {
-	ChannelID    int
-	ChannelName  string
-	RequestTotal int64
-	SuccessTotal int64
-	InputToken   int64
-	OutputToken  int64
-	CostTotal    float64
+	ChannelID     int
+	ChannelName   string
+	RequestTotal  int64
+	SuccessTotal  int64
+	InputToken    int64
+	OutputToken   int64
+	CostTotal     float64
+	DurationSum   int64
+	DurationCount int64
+	FtutSum       int64
+	FtutCount     int64
 }
 
 // relayLogModelAgg relay_logs 按模型(分组名)聚合的扫描行。
@@ -539,6 +543,10 @@ type relayLogModelAgg struct {
 	InputToken       int64
 	OutputToken      int64
 	CostTotal        float64
+	DurationSum      int64
+	DurationCount    int64
+	FtutSum          int64
+	FtutCount        int64
 }
 
 // statsRankFromLogs 从 relay_logs 实时聚合某日(时间窗 [当日 0 点, 次日 0 点))的渠道榜与模型榜。
@@ -547,12 +555,19 @@ type relayLogModelAgg struct {
 // 返回的切片恒非 nil(见 api-serialization 规范)。
 func statsRankFromLogs(dbConn *gorm.DB, dayStart, dayEnd time.Time) ([]StatsRankEntry, []StatsRankEntry, error) {
 	successExpr := "SUM(CASE WHEN COALESCE(error, '') = '' THEN 1 ELSE 0 END)"
+	// 延时样本同成功口径; 首字只在流式请求写入(ftut>0), 非流式 ftut 恒为 0 不进入分母。
+	durationSumExpr := "SUM(CASE WHEN COALESCE(error, '') = '' THEN use_time ELSE 0 END)"
+	durationCountExpr := "SUM(CASE WHEN COALESCE(error, '') = '' AND use_time > 0 THEN 1 ELSE 0 END)"
+	ftutSumExpr := "SUM(CASE WHEN COALESCE(error, '') = '' AND ftut > 0 THEN ftut ELSE 0 END)"
+	ftutCountExpr := "SUM(CASE WHEN COALESCE(error, '') = '' AND ftut > 0 THEN 1 ELSE 0 END)"
 	timeRange := "time >= ? AND time < ?"
 
 	var channelRows []relayLogChannelAgg
 	if err := dbConn.Model(&model.RelayLog{}).
 		Select("channel_id, MAX(channel_name) AS channel_name, COUNT(*) AS request_total, "+successExpr+" AS success_total, "+
-			"SUM(input_tokens) AS input_token, SUM(output_tokens) AS output_token, SUM(cost) AS cost_total").
+			"SUM(input_tokens) AS input_token, SUM(output_tokens) AS output_token, SUM(cost) AS cost_total, "+
+			durationSumExpr+" AS duration_sum, "+durationCountExpr+" AS duration_count, "+
+			ftutSumExpr+" AS ftut_sum, "+ftutCountExpr+" AS ftut_count").
 		Where(timeRange, dayStart.Unix(), dayEnd.Unix()).
 		Group("channel_id").
 		Order("request_total DESC").
@@ -568,13 +583,19 @@ func statsRankFromLogs(dbConn *gorm.DB, dayStart, dayEnd time.Time) ([]StatsRank
 		entry.InputCost = row.CostTotal
 		entry.RequestSuccess = row.SuccessTotal
 		entry.RequestFailed = row.RequestTotal - row.SuccessTotal
+		entry.DurationSum = row.DurationSum
+		entry.DurationCount = row.DurationCount
+		entry.FtutSum = row.FtutSum
+		entry.FtutCount = row.FtutCount
 		channels = append(channels, entry)
 	}
 
 	var modelRows []relayLogModelAgg
 	if err := dbConn.Model(&model.RelayLog{}).
 		Select("request_model_name, COUNT(*) AS request_total, "+successExpr+" AS success_total, "+
-			"SUM(input_tokens) AS input_token, SUM(output_tokens) AS output_token, SUM(cost) AS cost_total").
+			"SUM(input_tokens) AS input_token, SUM(output_tokens) AS output_token, SUM(cost) AS cost_total, "+
+			durationSumExpr+" AS duration_sum, "+durationCountExpr+" AS duration_count, "+
+			ftutSumExpr+" AS ftut_sum, "+ftutCountExpr+" AS ftut_count").
 		Where(timeRange, dayStart.Unix(), dayEnd.Unix()).
 		Group("request_model_name").
 		Order("request_total DESC").
@@ -589,6 +610,10 @@ func statsRankFromLogs(dbConn *gorm.DB, dayStart, dayEnd time.Time) ([]StatsRank
 		entry.InputCost = row.CostTotal
 		entry.RequestSuccess = row.SuccessTotal
 		entry.RequestFailed = row.RequestTotal - row.SuccessTotal
+		entry.DurationSum = row.DurationSum
+		entry.DurationCount = row.DurationCount
+		entry.FtutSum = row.FtutSum
+		entry.FtutCount = row.FtutCount
 		models = append(models, entry)
 	}
 

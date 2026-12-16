@@ -3,7 +3,6 @@ import {
     Activity,
     Check,
     CheckCircle2,
-    Clock,
     Copy,
     Database,
     DollarSign,
@@ -11,9 +10,11 @@ import {
     Eye,
     EyeOff,
     FileText,
+    Gauge,
     MessageSquare,
     Pencil,
     Share2,
+    Timer,
     Trash2,
     X,
 } from 'lucide-react';
@@ -53,6 +54,20 @@ function MetricValue({ metric }: { metric: FormattedMetric }) {
             <span className="ml-0.5 text-xs font-normal text-muted-foreground">{metric.formatted.unit}</span>
         </span>
     );
+}
+
+// AverageValue 渲染平均值: 没有样本时显示占位符, 不把 0 冒充成真实均值。
+function AverageValue({ metric, samples }: { metric: FormattedMetric; samples: number }) {
+    if (samples <= 0) return <span className="text-muted-foreground">—</span>;
+    return <MetricValue metric={metric} />;
+}
+
+// SpeedValue 渲染平均输出速度: 需要成功耗时样本与输出 token 两者都有才显示。
+function SpeedValue({ metrics }: { metrics: StatsMetricsFormatted }) {
+    if (metrics.duration_samples <= 0 || metrics.output_token.raw <= 0) {
+        return <span className="text-muted-foreground">—</span>;
+    }
+    return <MetricValue metric={metrics.output_speed} />;
 }
 
 // KeyStatsPanel 渠道统计的凭据维度区块: 逐凭据展示与渠道/模型统计同口径的累计计数。
@@ -115,8 +130,12 @@ function KeyStatsPanel({ channelId }: { channelId: number }) {
                                     <MetricValue metric={metrics.total_cost} />
                                 </span>
                                 <span className="flex items-center gap-1">
-                                    <Clock className="size-3.5 shrink-0 text-primary" />
-                                    <MetricValue metric={metrics.wait_time} />
+                                    <Timer className="size-3.5 shrink-0 text-chart-4" />
+                                    <AverageValue metric={metrics.avg_first_token} samples={metrics.first_token_samples} />
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <Gauge className="size-3.5 shrink-0 text-chart-4" />
+                                    <SpeedValue metrics={metrics} />
                                 </span>
                             </div>
                         </li>
@@ -183,6 +202,14 @@ function RetiredModelsPanel({ models }: { models: ChannelModelStatsFormatted[] }
                                 <span className="flex items-center gap-1">
                                     <Database className="size-3.5 shrink-0 text-chart-2" />
                                     <span>{rateText(cacheHitRate(metrics))}</span>
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <Timer className="size-3.5 shrink-0 text-chart-4" />
+                                    <AverageValue metric={metrics.avg_first_token} samples={metrics.first_token_samples} />
+                                </span>
+                                <span className="flex items-center gap-1">
+                                    <Gauge className="size-3.5 shrink-0 text-chart-4" />
+                                    <SpeedValue metrics={metrics} />
                                 </span>
                             </div>
                         </li>
@@ -289,9 +316,21 @@ export function ChannelStats({ channel, onEdit }: {
             ),
         },
         {
-            icon: <Clock className="size-3.5 text-primary" />,
-            label: t('avgWaitTime'),
-            value: <MetricValue metric={metrics.wait_time} />,
+            icon: <Timer className="size-3.5 text-primary" />,
+            label: t('avgFirstToken'),
+            value: <AverageValue metric={metrics.avg_first_token} samples={metrics.first_token_samples} />,
+            // 总耗时受输出长度影响, 只作为附加信息; 输出速度已按总耗时加权, 方便横向比较。
+            sub: (
+                <>
+                    <span className="whitespace-nowrap">
+                        {t('avgDuration')} <AverageValue metric={metrics.avg_duration} samples={metrics.duration_samples} />
+                    </span>
+                    <span className="text-muted-foreground/40">·</span>
+                    <span className="whitespace-nowrap">
+                        {t('outputSpeed')} <SpeedValue metrics={metrics} />
+                    </span>
+                </>
+            ),
         },
     ];
 
@@ -316,6 +355,9 @@ export function ChannelStats({ channel, onEdit }: {
                     : modelSort === 'tokens' ? formatted.total_token.raw : formatted.request_count.raw,
                 rate: successRate(formatted.request_success.raw, formatted.request_failed.raw),
                 cacheRate: cacheHitRate(formatted),
+                avgFirstToken: formatted.avg_first_token,
+                firstTokenSamples: formatted.first_token_samples,
+                metrics: formatted,
                 count: formatted.request_count,
                 tokens: formatted.total_token,
                 cost: formatted.total_cost,
@@ -531,7 +573,7 @@ export function ChannelStats({ channel, onEdit }: {
                                         </div>
                                     </div>
 
-                                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums @md/stats:w-72 @md/stats:grid-cols-5 @md/stats:gap-x-2">
+                                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums @md/stats:w-96 @md/stats:grid-cols-7 @md/stats:gap-x-2">
                                         <div className="flex items-center gap-1">
                                             <MessageSquare className="size-3.5 shrink-0 text-chart-1" />
                                             <MetricValue metric={model.count} />
@@ -551,6 +593,14 @@ export function ChannelStats({ channel, onEdit }: {
                                         <div className="flex items-center gap-1">
                                             <Database className="size-3.5 shrink-0 text-chart-2" />
                                             <span>{rateText(model.cacheRate)}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            <Timer className="size-3.5 shrink-0 text-chart-4" />
+                                            <AverageValue metric={model.avgFirstToken} samples={model.firstTokenSamples} />
+                                        </div>
+                                        <div className="flex items-center gap-1">
+                                            <Gauge className="size-3.5 shrink-0 text-chart-4" />
+                                            <SpeedValue metrics={model.metrics} />
                                         </div>
                                     </div>
                                 </li>

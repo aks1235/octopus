@@ -9,9 +9,14 @@ type StatsMetrics struct {
 	OutputToken     int64   `json:"output_token" gorm:"bigint"`
 	InputCost       float64 `json:"input_cost" gorm:"type:real"`
 	OutputCost      float64 `json:"output_cost" gorm:"type:real"`
-	WaitTime        int64   `json:"wait_time" gorm:"bigint"`
-	RequestSuccess  int64   `json:"request_success" gorm:"bigint"`
-	RequestFailed   int64   `json:"request_failed" gorm:"bigint"`
+	WaitTime        int64   `json:"wait_time" gorm:"bigint"` // 累计等待耗时(毫秒); 渠道维度为各轮首帧等待之和。
+	// 延时统计只用成功样本: 失败/取消的耗时不能代表渠道正常响应速度, 单独由成功率体现。
+	DurationSum    int64 `json:"duration_sum" gorm:"bigint"`   // 成功请求总耗时累计(毫秒), 平均耗时 = DurationSum / DurationCount。
+	DurationCount  int64 `json:"duration_count" gorm:"bigint"` // 成功请求总耗时样本数; 0 表示暂无样本。
+	FtutSum        int64 `json:"ftut_sum" gorm:"bigint"`       // 成功流式请求首字耗时累计(毫秒), 平均首字 = FtutSum / FtutCount。
+	FtutCount      int64 `json:"ftut_count" gorm:"bigint"`     // 成功流式请求首字样本数; 0 表示暂无样本。
+	RequestSuccess int64 `json:"request_success" gorm:"bigint"`
+	RequestFailed  int64 `json:"request_failed" gorm:"bigint"`
 }
 
 type StatsTotal struct {
@@ -63,6 +68,10 @@ func (s *StatsMetrics) Add(delta StatsMetrics) {
 	s.InputCost += delta.InputCost
 	s.OutputCost += delta.OutputCost
 	s.WaitTime += delta.WaitTime
+	s.DurationSum += delta.DurationSum
+	s.DurationCount += delta.DurationCount
+	s.FtutSum += delta.FtutSum
+	s.FtutCount += delta.FtutCount
 	s.RequestSuccess += delta.RequestSuccess
 	s.RequestFailed += delta.RequestFailed
 }

@@ -349,6 +349,12 @@ func (r *RequestState) finishLocked(usage *llm.Usage) {
 	metrics.WaitTime = r.Duration.Milliseconds()
 	if r.Status == StatusSuccess {
 		metrics.RequestSuccess = 1
+		metrics.DurationSum = r.Duration.Milliseconds()
+		metrics.DurationCount = 1
+		if r.Streaming && r.FirstTokenMs > 0 {
+			metrics.FtutSum = int64(r.FirstTokenMs)
+			metrics.FtutCount = 1
+		}
 	} else {
 		metrics.RequestFailed = 1
 	}
