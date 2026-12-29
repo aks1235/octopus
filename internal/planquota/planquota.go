@@ -70,7 +70,7 @@ type Item struct {
 	Enabled     bool   `json:"enabled"`
 }
 
-// List 返回全部已采集到的套餐额度, 按渠道主键排序。
+// List 返回启用中渠道的套餐额度, 按渠道主键排序。
 // 渠道删除后其额度行可能残留, 取不到渠道即跳过, 不让孤儿行出现在首页。
 func List() ([]Item, error) {
 	var rows []model.ChannelPlanQuota
@@ -83,8 +83,10 @@ func List() ([]Item, error) {
 		if err != nil {
 			continue
 		}
-		// 关掉采集的渠道不返回: 采集行还在库里, 但它已不再更新, 首页继续展示只会误导。
-		if channel.PlanQuotaVendor == "" {
+		// 关掉采集(vendor 清空)或禁用的渠道不返回(2026-12-29 补禁用分支): 采集行还在库里,
+		// 但它已不再更新(禁用渠道连采集任务都不进, 见 op.ChannelPlanQuotaTargets),
+		// 首页继续展示"尚未采集"/过期数据只会误导, 还逼着用户手动清空采集配置才能让其消失。
+		if channel.PlanQuotaVendor == "" || !channel.Enabled {
 			continue
 		}
 		items = append(items, Item{

@@ -894,12 +894,14 @@ func ChannelDel(id int, ctx context.Context) error {
 	return nil
 }
 
-// ChannelPlanQuotaTargets 返回配置了套餐额度采集的渠道, 供定时任务逐个采集。
+// ChannelPlanQuotaTargets 返回配置了套餐额度采集且启用中的渠道, 供定时任务逐个采集。
 // 遍历缓存而非查库: 缓存条目就是当前生效的配置, 刚改完 AK/SK 的渠道不必等重启才被采到。
+// 禁用的渠道不采(2026-12-29): 禁用即"这个渠道暂且不管了", 到期/失效的账号继续采只会每轮落一条
+// 失败记录; 重新启用后下一轮(最长 15 分钟)自动恢复采集, 存量快照留在库里供渠道详情查看。
 func ChannelPlanQuotaTargets() []model.Channel {
 	targets := make([]model.Channel, 0, channelCache.Len())
 	for _, channel := range channelCache.GetAll() {
-		if channel.PlanQuotaVendor == "" {
+		if channel.PlanQuotaVendor == "" || !channel.Enabled {
 			continue
 		}
 		targets = append(targets, channel)
