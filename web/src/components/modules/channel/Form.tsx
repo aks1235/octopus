@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl';
 import {
     type ChannelDetail,
     useChannelDetail,
+    useChannelStats,
     useCreateChannel,
     useUpdateChannel,
 } from '@/api/channel';
@@ -26,16 +27,19 @@ import {
 
 type StepID = 'preset' | 'connection' | 'keys' | 'grants' | 'advanced' | 'planQuota';
 
-// ChannelForm 新建与编辑共用; 编辑时按 id 取回整份配置, 到齐后再进表单。
-// 配置不随渠道列表下发, 故编辑必然要等这一趟请求; 占位与表单同高, 弹窗不会因此跳动。
-export function ChannelForm({ channelId, onBack }: {
+// ChannelForm 新建、编辑与复制共用; 编辑/复制都按 id 取回整份配置, 到齐后再进表单。
+// 配置不随渠道列表下发, 故两者必然要等这一趟请求; 占位与表单同高, 弹窗不会因此跳动。
+// 复制与编辑的差别只在提交侧: 预填同一份配置, 但按新建落库(id 取 0), 详见 asCopy。
+export function ChannelForm({ channelId, duplicateOf, onBack }: {
     channelId?: number;
+    duplicateOf?: number; // 复制来源渠道的主键; 与 channelId 互斥, 同时给出时以编辑为准。
     onBack?: () => void; // 编辑态由统计视图切入, 给出返回入口; 新建态没有可返回的视图。
 }) {
     const t = useTranslations('channel.form');
-    const { data: detail, isPending, isError } = useChannelDetail(channelId);
+    const lookupId = channelId ?? duplicateOf;
+    const { data: detail, isPending, isError } = useChannelDetail(lookupId);
 
-    if (channelId === undefined) {
+    if (lookupId === undefined) {
         return <ChannelFormFields />;
     }
     if (!detail) {
@@ -47,22 +51,35 @@ export function ChannelForm({ channelId, onBack }: {
             </div>
         );
     }
-    return <ChannelFormFields channel={detail} onBack={onBack} />;
+    return <ChannelFormFields channel={detail} asCopy={duplicateOf !== undefined} onBack={onBack} />;
 }
 
 // ChannelFormFields 承载表单本体; 初始状态在挂载时定稿, 故必须等配置到齐后才渲染。
-// 新建从模板步骤起, 编辑跳过模板直接进连接步骤; 步骤顺序即数据依赖顺序:
+// 新建从模板步骤起, 编辑与复制跳过模板直接进连接步骤; 步骤顺序即数据依赖顺序:
 // 模板给出地址与路径 -> 拉取需要地址与凭据 -> 授权引用凭据与模型。
-function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBack?: () => void }) {
+// asCopy 为复制模式: 用来源渠道的配置预填, 但按新建提交。渠道名全局唯一, 副本自动加
+// -copy 后缀(撞名则 -copy2 递增), 名称已可提交, 用户改不改都行; 套餐 SK 不随明文回传,
+// 副本采集额度需重填, 故 plan_secret_configured 回执按未配置重置, 不沿用来源的"已存过"。
+function ChannelFormFields({ channel, asCopy, onBack }: { channel?: ChannelDetail; asCopy?: boolean; onBack?: () => void }) {
     const t = useTranslations('channel.form');
     const { setIsOpen } = useMorphingDialog();
     const createChannel = useCreateChannel();
     const updateChannel = useUpdateChannel();
-    const [state, setState] = useState<ChannelFormState>(channel ? fromChannel(channel) : emptyFormState);
+    // 副本取名要避开现有渠道名, 列表页的统计查询里就有全部名称, 此处复用同一缓存, 不另发请求。
+    const { data: statsData } = useChannelStats();
+    const [state, setState] = useState<ChannelFormState>(() => {
+        if (!channel) return emptyFormState;
+        const prefilled = fromChannel(channel);
+        if (!asCopy) return prefilled;
+        const taken = new Set((statsData ?? []).map((item) => item.channel_name));
+        let name = `${channel.name}-copy`;
+        for (let i = 2; taken.has(name); i += 1) name = `${channel.name}-copy${i}`;
+        return { ...prefilled, name, plan_secret_configured: false };
+    });
     const [step, setStep] = useState<StepID>(channel ? 'connection' : 'preset');
     const isPending = createChannel.isPending || updateChannel.isPending;
-    // 新建与编辑弹窗可同时存在, 控件 id 需按渠道隔离。
-    const idPrefix = channel ? `channel-${channel.id}` : 'new-channel';
+    // 新建、编辑与复制弹窗可同时存在, 控件 id 需按渠道隔离。
+    const idPrefix = channel ? (asCopy ? `channel-copy-${channel.id}` : `channel-${channel.id}`) : 'new-channel';
 
     // 后端会拒的四项在此先挡: 名称与地址非空, 路径以 / 开头, 至少一份填了 Key 的凭据, 至少一个模型。
     const canSubmit = state.name.trim() !== ''
@@ -95,12 +112,13 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
         setStep('connection');
     };
 
-    // 新建与编辑都一趟完成且都提交整份配置: 授权按名称引用, 与凭据和模型在同一次请求里原子生效。
+    // 新建、编辑与复制都一趟完成且都提交整份配置: 授权按名称引用, 与凭据和模型在同一次请求里原子生效。
+    // 复制按新建提交: id 取 0 由后端分配, 不触碰来源渠道。
     const submit = (event: React.FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         if (!canSubmit) return;
-        const detail = toChannelDetail(state, channel?.id ?? 0);
-        const mutation = channel ? updateChannel : createChannel;
+        const detail = toChannelDetail(state, asCopy ? 0 : channel?.id ?? 0);
+        const mutation = asCopy || !channel ? createChannel : updateChannel;
         mutation.mutate(detail, { onSuccess: () => setIsOpen(false) });
     };
 
@@ -347,7 +365,8 @@ function ChannelFormFields({ channel, onBack }: { channel?: ChannelDetail; onBac
                         {t('cancel')}
                     </Button>
                     <Button type="submit" disabled={isPending || !canSubmit} className="rounded-xl h-9 px-4">
-                        {channel ? t('save') : t('submit')}
+                        {/* 复制落库的是新渠道, 按创建措辞; 只有编辑才说保存。 */}
+                        {asCopy || !channel ? t('submit') : t('save')}
                     </Button>
                 </div>
             </div>

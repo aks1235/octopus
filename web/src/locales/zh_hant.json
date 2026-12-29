@@ -758,6 +758,7 @@
     "channel": {
         "card": {
             "officialBadge": "官方",
+            "copy": "複製供應源",
             "requestCount": "請求次數",
             "requestShort": "請求",
             "costShort": "成本",

@@ -758,6 +758,7 @@
     "channel": {
         "card": {
             "officialBadge": "Official",
+            "copy": "Copy channel",
             "requestCount": "Requests",
             "requestShort": "Req",
             "costShort": "Cost",

@@ -6,7 +6,7 @@ import {
     MorphingDialogDescription,
 } from '@/components/ui/morphing-dialog';
 import { AnimatePresence, motion } from 'motion/react';
-import { History } from 'lucide-react';
+import { Copy, History } from 'lucide-react';
 import dayjs from 'dayjs';
 import { type ChannelStatsFormatted, useEnableChannel } from '@/api/channel';
 import { usePageActionsStore } from '@/components/common/PageActions';
@@ -131,6 +131,36 @@ export function Card({ channel }: { channel: ChannelStatsFormatted }) {
             >
                 <History className="size-4" />
             </IconButton>
+            {/* 复制渠道: 独立弹窗承载预填的创建表单, 不进卡片自身的统计/编辑弹窗。
+                整块包在 span 里挡掉冒泡 —— stopPropagation 必须落在内层触发器之外、
+                外层卡片触发器之内: 挂在 IconButton 上会连内层弹窗一起挡死。
+                键盘事件同样要挡, 否则焦点在内层按钮上按 Enter 会把卡片的弹窗也带开。 */}
+            <span
+                className="flex"
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+            >
+                <MorphingDialog>
+                    <MorphingDialogTrigger>
+                        <IconButton className="size-7" tip={t('copy')} aria-label={t('copy')}>
+                            <Copy className="size-4" />
+                        </IconButton>
+                    </MorphingDialogTrigger>
+                    <MorphingDialogContainer>
+                        <MorphingDialogContent
+                            dismissOnClickOutside={false}
+                            className="relative w-full md:max-w-3xl h-fit bg-card text-card-foreground p-4 rounded-3xl overflow-hidden"
+                        >
+                            <MorphingDialogDescription
+                                disableLayoutAnimation
+                                className="relative h-[min(29rem,calc(100vh-10rem))]"
+                            >
+                                <ChannelForm duplicateOf={channel.channel_id} />
+                            </MorphingDialogDescription>
+                        </MorphingDialogContent>
+                    </MorphingDialogContainer>
+                </MorphingDialog>
+            </span>
             <Switch
                 checked={channel.enabled}
                 onCheckedChange={handleEnableChange}
