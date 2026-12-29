@@ -475,10 +475,8 @@ function LogCardBody({ log }: { log: RelayLogOverview }) {
                                 {actualModel}
                             </span>
                         </div>
-                        {/* 十项指标挤成一行会溢出(缓存率与相位速度为长文本, 单元格仅剩约 50-75px):
-                            移动端每行两项(宽度充足), md 起每行五项共两行; 十项要单行需每格约 98px, 容不下「1,234 (87%)」
-                            与「输出 1,234 字符/秒」这类最长值, 故不再按 xl 并成一行。 */}
-                        <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground md:grid-cols-5">
+                        {/* 九项指标固定像素列宽 + justify-between 均分间隙: 列宽贴合各自内容不撑大, 且各卡列坐标严格一致; 窄屏退回 5 列两行。 */}
+                        <div className="grid grid-cols-2 gap-x-2 gap-y-2 text-xs tabular-nums text-muted-foreground md:grid-cols-5 xl:grid-cols-[104px_100px_66px_74px_90px_80px_110px_62px_112px] xl:gap-x-2 xl:justify-between">
                             <LogMetrics log={log} now={now} brandColor={brandColor} variant="card" />
                         </div>
                         {requestFailed && errorText && (

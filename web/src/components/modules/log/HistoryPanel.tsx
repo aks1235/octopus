@@ -54,7 +54,7 @@ function HistoryCard({ log, onClick, keyword }: { log: RelayLog; onClick: () => 
         usage: {
             prompt_tokens: log.input_tokens,
             completion_tokens: log.output_tokens,
-            prompt_tokens_details: { cached_tokens: log.cached_tokens, write_cached_tokens: log.cache_creation_tokens },
+            prompt_tokens_details: { cached_tokens: log.cached_tokens },
         },
         cost: log.cost,
         phase: undefined,
@@ -107,7 +107,7 @@ function HistoryCard({ log, onClick, keyword }: { log: RelayLog; onClick: () => 
                             </Badge>
                         )}
                     </div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs tabular-nums text-muted-foreground md:grid-cols-5">
+                    <div className="grid grid-cols-2 gap-x-2 gap-y-2 text-xs tabular-nums text-muted-foreground md:grid-cols-5 xl:grid-cols-[104px_100px_66px_74px_90px_80px_110px_62px_112px] xl:gap-x-2 xl:justify-between">
                         <LogMetrics log={metricLog} now={0} brandColor={brandColor} variant="card" showDate />
                     </div>
                     {log.match_snippet && (
