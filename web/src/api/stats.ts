@@ -197,9 +197,9 @@ export function useStatsHourly(date: string) {
     return useQuery(statsHourlyFormattedQueryOptions(date));
 }
 
-// statsRankDailyFormattedQueryOptions 统一排名按天视角的查询、格式化和刷新策略, 与小时数据同一刷新语义。
-const statsRankDailyFormattedQueryOptions = (date: string) => queryOptions({
-    ...statsRankDailyQueryOptions(date),
+// statsRankDailyFormattedQueryOptions 统一排名周期视角的查询、格式化和刷新策略; 截止日为今天时保持 30 秒刷新。
+const statsRankDailyFormattedQueryOptions = (date: string, days: number) => queryOptions({
+    ...statsRankDailyQueryOptions(date, days),
     select: (data): StatsRankResponseFormatted => ({
         available: data.available,
         channels: data.channels.map((entry): StatsRankEntryFormatted => ({
@@ -218,10 +218,10 @@ const statsRankDailyFormattedQueryOptions = (date: string) => queryOptions({
 });
 
 /**
- * 获取按天排名数据 Hook; date 为 YYYYMMDD, 数据永久留存(汇总表, 无汇总行时回退实时聚合)。
+ * 获取周期排名数据 Hook; date 为窗口截止日 YYYYMMDD, days 为天数(默认 1 天), 数据永久留存。
  */
-export function useStatsRankDaily(date: string, enabled = true) {
-    return useQuery({ ...statsRankDailyFormattedQueryOptions(date), enabled });
+export function useStatsRankDaily(date: string, enabled = true, days = 1) {
+    return useQuery({ ...statsRankDailyFormattedQueryOptions(date, days), enabled });
 }
 
 // statsTotalFormattedQueryOptions 统一首页总统计查询、格式化和刷新策略。

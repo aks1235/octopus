@@ -2,6 +2,7 @@ import { TrendingUp } from 'lucide-react';
 import { useTranslations } from 'use-intl';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useChannelStats } from '@/api/channel';
+import { todayDateStr } from '@/api/queries';
 import { useStatsRankDaily } from '@/api/stats';
 import { useHomeViewStore, type MetricKey, type RankViewMode } from './store';
 import { MetricTabs } from './metric-tabs';
@@ -113,16 +114,23 @@ function RankCard({
     );
 }
 
-// Rank 并列渠道榜和模型榜, 两榜各自独立排序; 时间视角(按天/累计)整区共用一个开关。
+// Rank 并列渠道榜和模型榜, 两榜各自独立排序; 时间视角(跟随上方周期/累计)整区共用一个开关。
 export function Rank() {
     const t = useTranslations('home.rank');
+    const tChart = useTranslations('home.chart');
     const selectedDate = useHomeViewStore((state) => state.selectedDate);
+    const chartPeriod = useHomeViewStore((state) => state.chartPeriod);
     const rankViewMode = useHomeViewStore((state) => state.rankViewMode);
     const setRankViewMode = useHomeViewStore((state) => state.setRankViewMode);
 
-    // 按天走永久汇总表端点(后端无汇总行时回退 relay_logs 实时聚合); 累计走渠道统计接口。
+    // 周期档跟随上方趋势图周期(1/7/30 天, 截止选中日), 标签文案与趋势图周期标签一致; 累计档走全历史。
     // 两份数据互斥拉取, 不看的那个不请求。
-    const { data: dailyRank } = useStatsRankDaily(selectedDate, rankViewMode === 'daily');
+    const { data: periodRank } = useStatsRankDaily(selectedDate, rankViewMode === 'daily', Number(chartPeriod));
+
+    const isToday = selectedDate === todayDateStr();
+    const periodLabel = chartPeriod === '1' && !isToday
+        ? `${selectedDate.slice(0, 4)}-${selectedDate.slice(4, 6)}-${selectedDate.slice(6, 8)}`
+        : { '1': tChart('period.today'), '7': tChart('period.last7Days'), '30': tChart('period.last30Days') }[chartPeriod];
     const { data: channelStats } = useChannelStats(rankViewMode === 'total');
 
     const channelSortMode = useHomeViewStore((state) => state.channelRankSortMode);
@@ -131,18 +139,18 @@ export function Rank() {
     const setModelSortMode = useHomeViewStore((state) => state.setModelRankSortMode);
     const isChannelNameHidden = useHomeViewStore((state) => state.isChannelNameHidden);
 
-    // 模糊渠道名只作用于渠道榜与累计模型榜的渠道名; 按天模型条目不携带渠道名, 模型名本身不糊。
+    // 模糊渠道名只作用于渠道榜与累计模型榜的渠道名; 周期模型条目不携带渠道名, 模型名本身不糊。
     const modelHideChannelName = isChannelNameHidden && rankViewMode === 'total';
 
     let channelItems: RankItem[];
     let modelItems: RankItem[];
     if (rankViewMode === 'daily') {
-        channelItems = (dailyRank?.channels ?? []).map((entry) => ({
+        channelItems = (periodRank?.channels ?? []).map((entry) => ({
             id: `channel-${entry.channel_id}`,
             name: entry.name,
             formatted: entry,
         }));
-        modelItems = (dailyRank?.models ?? []).map((entry) => ({
+        modelItems = (periodRank?.models ?? []).map((entry) => ({
             id: `model-${entry.name}`,
             name: entry.name,
             formatted: entry,
@@ -169,7 +177,7 @@ export function Rank() {
             <div className="flex items-center justify-end">
                 <Tabs value={rankViewMode} onValueChange={(next) => setRankViewMode(next as RankViewMode)}>
                     <TabsList>
-                        <TabsTrigger value="daily">{t('daily')}</TabsTrigger>
+                        <TabsTrigger value="daily">{periodLabel}</TabsTrigger>
                         <TabsTrigger value="total">{t('total')}</TabsTrigger>
                     </TabsList>
                 </Tabs>

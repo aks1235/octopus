@@ -209,4 +209,63 @@ func TestStatsHourly_invalidDate(t *testing.T) {
 	if code := doStatsRequest(t, engine, "/api/v1/stats/rank?date=notadate", nil); code != http.StatusBadRequest {
 		t.Fatalf("rank status = %d, want 400", code)
 	}
+	for _, days := range []string{"0", "-1", "abc", "9999"} {
+		if code := doStatsRequest(t, engine, "/api/v1/stats/rank?days="+days, nil); code != http.StatusBadRequest {
+			t.Fatalf("rank days=%s status = %d, want 400", days, code)
+		}
+	}
+}
+
+// TestStatsRank_rangeDays 锁定 days 多日窗口语义: 截止日往前 N 天(含今天实时 + 已折叠汇总 + 未折叠历史回退),
+// 不混入窗口外或截止日之后的日志。
+func TestStatsRank_rangeDays(t *testing.T) {
+	seedStatsHandlerDB(t)
+	engine := newOrderHandlerEngine(t)
+
+	dayBefore := time.Now().AddDate(0, 0, -2).Format("20060102")
+	// 只折叠前天进永久汇总表; 昨天不折叠(走回退), 今天走实时聚合。
+	if err := op.StatsDailyRankFold(t.Context(), []string{dayBefore}); err != nil {
+		t.Fatalf("fold dayBefore: %v", err)
+	}
+
+	var rank statsRankResponse
+	// 截止昨天、days=2: 覆盖 [前天, 昨天], 不含今天。
+	yesterday := time.Now().AddDate(0, 0, -1).Format("20060102")
+	if code := doStatsRequest(t, engine, fmt.Sprintf("/api/v1/stats/rank?date=%s&days=2", yesterday), &rank); code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	if len(rank.Channels) != 2 {
+		t.Fatalf("channels = %d, want 2 (alpha/beta, 不含今天的 gamma)", len(rank.Channels))
+	}
+	byName := map[string]model.StatsMetrics{}
+	for _, ch := range rank.Channels {
+		byName[ch.Name] = ch.StatsMetrics
+	}
+	// alpha = 前天折叠汇总(999/99, 1成功) + 昨天未折叠回退(150/15, 1成1败) = 1149/114, 2成1败。
+	if got := byName["alpha"]; got.InputToken != 1149 || got.OutputToken != 114 ||
+		got.RequestSuccess != 2 || got.RequestFailed != 1 || got.InputCost != 11.9 {
+		t.Fatalf("alpha range = %+v, want 1149/114, 2成功1失败, cost 11.9", got)
+	}
+	if got := byName["beta"]; got.InputToken != 200 || got.OutputToken != 20 {
+		t.Fatalf("beta range = %+v, want 200/20", got)
+	}
+
+	// 截止今天、days=7: 额外并入今天的实时日志。
+	if code := doStatsRequest(t, engine, "/api/v1/stats/rank?days=7", &rank); code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", code)
+	}
+	byName = map[string]model.StatsMetrics{}
+	modelByName := map[string]model.StatsMetrics{}
+	for _, ch := range rank.Channels {
+		byName[ch.Name] = ch.StatsMetrics
+	}
+	for _, m := range rank.Models {
+		modelByName[m.Name] = m.StatsMetrics
+	}
+	if got := byName["gamma"]; got.InputToken != 7 || got.RequestSuccess != 1 {
+		t.Fatalf("gamma in 7d range = %+v, want 7 input / 1 success", got)
+	}
+	if got := modelByName["gpt-4o"]; got.InputToken != 999+150+7 {
+		t.Fatalf("gpt-4o 7d input = %d, want 1156", got.InputToken)
+	}
 }

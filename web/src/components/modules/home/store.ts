@@ -8,7 +8,7 @@ export type MetricKey = 'cost' | 'count' | 'tokens';
 // 趋势图可选的时间周期, 单位为天。
 export type ChartPeriod = '1' | '7' | '30';
 
-// 排名区的时间视角: 按天看选中日的 relay_logs 聚合, 累计看全部历史。
+// 排名区的时间视角: daily 跟随上方趋势图周期(今天/近7天/近30天, 截止选中日), total 看全部历史累计。
 export type RankViewMode = 'daily' | 'total';
 
 // 首页各区块的视图选项, 除渠道名模糊开关与查看日期外均持久化到 localStorage。

@@ -58,11 +58,11 @@ export function statsHourlyQueryOptions(date: string = todayDateStr()) {
     });
 }
 
-// statsRankDailyQueryOptions 供首页排名「按天」视角查询, 后端从 relay_logs 按选中日聚合。
-export function statsRankDailyQueryOptions(date: string) {
+// statsRankDailyQueryOptions 供首页排名「周期」视角查询; days 为截止 date 的窗口天数(1 即选中日单日)。
+export function statsRankDailyQueryOptions(date: string, days = 1) {
     return queryOptions({
-        queryKey: ['stats', 'rank-daily', date],
-        queryFn: () => apiRequest<StatsRankResponse>(`/api/v1/stats/rank?date=${date}`),
+        queryKey: ['stats', 'rank-daily', date, days],
+        queryFn: () => apiRequest<StatsRankResponse>(`/api/v1/stats/rank?date=${date}&days=${days}`),
     });
 }
 

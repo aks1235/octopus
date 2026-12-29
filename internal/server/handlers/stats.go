@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"sync"
 	"time"
 
@@ -138,17 +139,26 @@ func getStatsHourly(c *gin.Context) {
 	resp.Success(c, hourly)
 }
 
-// getStatsRank 按选中日返回渠道与模型排名; date 缺省为今天。
-// 数据来源以永久汇总表(stats_channel_dailies/stats_model_dailies)为先, 该日尚无汇总行时
-// 回退实时聚合 relay_logs(覆盖首次折叠前的窗口)。
+// getStatsRank 按选中日返回渠道与模型排名; date 缺省为今天, days 缺省为 1(单日), 1..366 表示截止 date 往前 N 天。
+// 数据来源以永久汇总表(stats_channel_dailies/stats_model_dailies)为先, 尚无汇总行的日期
+// 回退实时聚合 relay_logs, 今天恒走实时聚合。
 func getStatsRank(c *gin.Context) {
 	date, ok := statsDateQuery(c)
 	if !ok {
 		return
 	}
-	rank, err := op.StatsRankDaily(c.Request.Context(), date)
+	days := 1
+	if raw := c.Query("days"); raw != "" {
+		parsed, err := strconv.Atoi(raw)
+		if err != nil || parsed < 1 || parsed > 366 {
+			resp.Error(c, http.StatusBadRequest, "invalid days, expect integer between 1 and 366")
+			return
+		}
+		days = parsed
+	}
+	rank, err := op.StatsRankRange(c.Request.Context(), date, days)
 	if err != nil {
-		// date 已在 statsDateQuery 校验过, 查询/聚合失败属内部错误。
+		// date 与 days 已在校验通过后传入, 走到这里只可能是查询/聚合内部错误。
 		resp.Error(c, http.StatusInternalServerError, err.Error())
 		return
 	}

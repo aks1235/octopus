@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync"
 	"time"
 
@@ -784,6 +785,131 @@ func StatsRankDaily(ctx context.Context, date string) (*StatsDailyRank, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return &StatsDailyRank{
+		Available: true,
+		Channels:  channels,
+		Models:    models,
+	}, nil
+}
+
+// StatsRankRange 返回截止 endDate(含)往前 days 天的渠道与模型排名。
+// 口径与 StatsRankDaily 一致: 历史日优先读永久汇总表、无汇总行的日期回退 relay_logs, 今天走实时聚合;
+// 三类来源按渠道/模型键累加合并且互不重叠(汇总表只查 < 今天的日期, 今天只查实时日志)。
+func StatsRankRange(ctx context.Context, endDate string, days int) (*StatsDailyRank, error) {
+	if days < 1 {
+		return nil, fmt.Errorf("invalid days %d, expect >= 1", days)
+	}
+	endDay, err := time.ParseInLocation("20060102", endDate, time.Local)
+	if err != nil {
+		return nil, fmt.Errorf("invalid date %q, expect YYYYMMDD", endDate)
+	}
+	startDay := endDay.AddDate(0, 0, -(days - 1))
+	startStr := startDay.Format("20060102")
+
+	now := time.Now()
+	todayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
+	todayStr := todayStart.Format("20060102")
+	dbConn := db.GetDB().WithContext(ctx)
+
+	mergedChannels := map[int]*StatsRankEntry{}
+	mergedModels := map[string]*StatsRankEntry{}
+	merge := func(channels, models []StatsRankEntry) {
+		for _, entry := range channels {
+			if cur, ok := mergedChannels[entry.ChannelID]; ok {
+				cur.StatsMetrics.Add(entry.StatsMetrics)
+				// 渠道改名取字典序最大名称, 与单日聚合 MAX(channel_name) 口径一致。
+				if entry.Name > cur.Name {
+					cur.Name = entry.Name
+				}
+			} else {
+				cp := entry
+				mergedChannels[entry.ChannelID] = &cp
+			}
+		}
+		for _, entry := range models {
+			if cur, ok := mergedModels[entry.Name]; ok {
+				cur.StatsMetrics.Add(entry.StatsMetrics)
+			} else {
+				cp := entry
+				mergedModels[entry.Name] = &cp
+			}
+		}
+	}
+
+	// 1. 历史日永久汇总行(排除今天, 避免与实时日志重复计入)。
+	if startStr < todayStr {
+		summaryEnd := endDay.AddDate(0, 0, 1).Format("20060102")
+		if summaryEnd > todayStr {
+			summaryEnd = todayStr
+		}
+		var channelRows []model.StatsChannelDaily
+		if err := dbConn.Where("date >= ? AND date < ?", startStr, summaryEnd).Find(&channelRows).Error; err != nil {
+			return nil, err
+		}
+		var modelRows []model.StatsModelDaily
+		if err := dbConn.Where("date >= ? AND date < ?", startStr, summaryEnd).Find(&modelRows).Error; err != nil {
+			return nil, err
+		}
+		foldedDates := make(map[string]bool, len(channelRows))
+		channelsFromSummary := make([]StatsRankEntry, 0, len(channelRows))
+		for _, row := range channelRows {
+			foldedDates[row.Date] = true
+			channelsFromSummary = append(channelsFromSummary, StatsRankEntry{
+				ChannelID:    row.ChannelID,
+				Name:         row.ChannelName,
+				StatsMetrics: row.StatsMetrics,
+			})
+		}
+		modelsFromSummary := make([]StatsRankEntry, 0, len(modelRows))
+		for _, row := range modelRows {
+			modelsFromSummary = append(modelsFromSummary, StatsRankEntry{
+				Name:         row.ModelName,
+				StatsMetrics: row.StatsMetrics,
+			})
+		}
+		merge(channelsFromSummary, modelsFromSummary)
+
+		// 2. 窗口内尚无汇总行的历史日回退 relay_logs。某日完全无流量时回退聚合为空, 合并无副作用。
+		historyEndExclusive := endDay.AddDate(0, 0, 1)
+		if historyEndExclusive.After(todayStart) {
+			historyEndExclusive = todayStart
+		}
+		for day := startDay; day.Before(historyEndExclusive); day = day.AddDate(0, 0, 1) {
+			if foldedDates[day.Format("20060102")] {
+				continue
+			}
+			channels, models, err := statsRankFromLogs(dbConn, day, day.AddDate(0, 0, 1))
+			if err != nil {
+				return nil, err
+			}
+			merge(channels, models)
+		}
+	}
+
+	// 3. 今天在窗口内时并入今天的实时日志。
+	if !startDay.After(todayStart) && !endDay.Before(todayStart) {
+		channels, models, err := statsRankFromLogs(dbConn, todayStart, todayStart.AddDate(0, 0, 1))
+		if err != nil {
+			return nil, err
+		}
+		merge(channels, models)
+	}
+
+	channels := make([]StatsRankEntry, 0, len(mergedChannels))
+	for _, entry := range mergedChannels {
+		channels = append(channels, *entry)
+	}
+	models := make([]StatsRankEntry, 0, len(mergedModels))
+	for _, entry := range mergedModels {
+		models = append(models, *entry)
+	}
+	sort.Slice(channels, func(i, j int) bool {
+		return channels[i].RequestSuccess+channels[i].RequestFailed > channels[j].RequestSuccess+channels[j].RequestFailed
+	})
+	sort.Slice(models, func(i, j int) bool {
+		return models[i].RequestSuccess+models[i].RequestFailed > models[j].RequestSuccess+models[j].RequestFailed
+	})
 
 	return &StatsDailyRank{
 		Available: true,
